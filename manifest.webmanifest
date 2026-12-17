@@ -1,0 +1,17 @@
+{
+  "name": "Voto Abierto - Demo",
+  "short_name": "Voto Abierto",
+  "description": "Demo de interna digital: padrón cerrado, validación de identidad en el celular, voto en doble sobre y escrutinio con claves de apoderados.",
+  "lang": "es-AR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#74acdf",
+  "theme_color": "#0d3a6b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,1598 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle, ArrowLeft, BarChart3, BatteryFull, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, CreditCard,
+  Download, FileUp, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, MapPin, MessageSquare, Receipt, Repeat, RotateCcw,
+  Router, ScanFace, Search, Shuffle, ShieldCheck, Signal, Smartphone, Unlock, User, Users, Vote, Wand2, Wifi,
+} from "lucide-react";
+
+/* ------------------------------------------------------------------ */
+/* Datos simulados                                                     */
+/* ------------------------------------------------------------------ */
+
+const LISTAS = [
+  { id: "l2", num: "2", nombre: "Unidad Federal", color: "#1668b8" },
+  { id: "l14", num: "14", nombre: "Renovación y Producción", color: "#c9791a" },
+  { id: "l27", num: "27", nombre: "Frente Amplio Nacional", color: "#7a3ea8" },
+  { id: "bl", num: "", nombre: "Voto en Blanco", color: "#75838f" },
+];
+
+const CODIGO_DEMO = "482910";
+const LIMITE_IP = 3;
+const APODERADOS = 7, QUORUM = 5;
+const NOMBRES_APOD = ["Lista 2 (titular)", "Lista 2 (suplente)", "Lista 14 (titular)", "Lista 14 (suplente)", "Lista 27 (titular)", "Lista 27 (suplente)", "Junta Electoral"];
+const PASOS = [
+  "Bienvenida y reglas", "Identidad y padrón", "Doble sobre",
+  "Boleta única digital", "Emisión cifrada", "Comprobante",
+];
+const CLAVE_PADRON = "voto-abierto-padron-v1";
+
+const FORM_VACIO = { dni: "", tramite: "", cel: "", codigo: "", sms: "no", doc: "no", selfie: "no" };
+
+const nf = new Intl.NumberFormat("es-AR");
+const pf = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const miles = (n) => nf.format(n);
+const pf2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (n, t) => { const v = t ? (n / t) * 100 : 0; return (v > 0 && v < 1 ? pf2 : pf).format(v) + "%"; };
+const azar = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const digitos = (v, max) => v.replace(/\D/g, "").slice(0, max);
+const corto = (h) => h.slice(0, 8) + "..." + h.slice(-4);
+const nuevoHash = () => "0x" + Array.from({ length: 64 }, () => azar(0, 15).toString(16)).join("");
+const hora = () => new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+const enmascarar = (dni) => dni.slice(0, 2) + ".***.*" + dni.slice(-2);
+
+// Padrón de prueba: 400 personas ficticias, siempre las mismas
+function padronDePrueba() {
+  let semilla = 20261217;
+  const r = () => ((semilla = (semilla * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const elegir = (a) => a[Math.floor(r() * a.length)];
+  const NOMBRES = ["María", "Juan", "Lucía", "Carlos", "Sofía", "Jorge", "Ana", "Diego", "Laura", "Martín", "Silvia", "Pablo", "Graciela", "Federico", "Valeria", "Ramón", "Natalia", "Héctor", "Claudia", "Sergio"];
+  const APELLIDOS = ["González", "Rodríguez", "Gómez", "Fernández", "López", "Díaz", "Martínez", "Pérez", "Romero", "Sosa", "Álvarez", "Torres", "Ruiz", "Ramírez", "Flores", "Acosta", "Benítez", "Medina", "Herrera", "Suárez"];
+  const MAPA = [
+    ["Buenos Aires", ["La Matanza", "Quilmes", "La Plata", "Lomas de Zamora", "Merlo", "Avellaneda"], 0.46],
+    ["CABA", ["Comuna 4", "Comuna 7", "Comuna 8", "Comuna 15"], 0.12],
+    ["Córdoba", ["Capital", "Río Cuarto", "Villa María"], 0.1],
+    ["Santa Fe", ["Rosario", "Santa Fe", "Rafaela"], 0.1],
+    ["Tucumán", ["San Miguel de Tucumán", "Tafí Viejo"], 0.07],
+    ["Mendoza", ["Capital", "Guaymallén", "Las Heras"], 0.06],
+    ["Chaco", ["Resistencia", "Presidencia Roque Sáenz Peña"], 0.05],
+    ["Salta", ["Capital", "Orán"], 0.04],
+  ];
+  const AFIL = ["PJ", "PJ", "PJ", "Frente Renovador", "Kolina", "Independiente", "Independiente"];
+  const vistos = new Set(), lista = [];
+  while (lista.length < 400) {
+    const dni = String(Math.floor(14000000 + r() * 32000000));
+    if (vistos.has(dni)) continue;
+    vistos.add(dni);
+    let x = r(), i = 0;
+    while (i < MAPA.length - 1 && (x -= MAPA[i][2]) > 0) i++;
+    lista.push({ dni, nombre: elegir(NOMBRES) + " " + elegir(APELLIDOS), prov: MAPA[i][0], dist: elegir(MAPA[i][1]), afil: elegir(AFIL) });
+  }
+  return lista;
+}
+const PADRON_PRUEBA = padronDePrueba();
+
+/* Lectura de padrones desde CSV o Excel ----------------------------- */
+
+const normal = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+function filasDesdeCSV(texto) {
+  const lineas = texto.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
+  if (!lineas.length) return [];
+  const cab = lineas[0];
+  const sep = [";", "\t", ","].map((c) => [c, cab.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const partir = (l) => {
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (c === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+      else if (c === sep && !q) { out.push(cur); cur = ""; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out.map((v) => v.trim());
+  };
+  return lineas.map(partir);
+}
+
+// Recibe filas (la primera es el encabezado) y devuelve { padron, avisos }
+// extra: datos generales del archivo (por ejemplo, distrito y partido de un padrón de la Justicia Electoral)
+function armarPadron(filas, extra = {}) {
+  if (!filas.length) return { padron: [], avisos: ["El archivo está vacío."] };
+  const cab = filas[0].map(normal);
+  // Busca por orden de preferencia: primero el nombre exacto, después el que empieza igual
+  const col = (...nombres) => {
+    for (const n of nombres) { const i = cab.indexOf(n); if (i >= 0) return i; }
+    for (const n of nombres) { const i = cab.findIndex((c) => c.startsWith(n + " ") && !c.startsWith("cod")); if (i >= 0) return i; }
+    return -1;
+  };
+  const cDni = col("dni", "matricula", "nro documento", "numero documento", "numero de documento", "nro doc", "documento", "doc");
+  const cNomApe = col("nombre y apellido", "apellido y nombre", "apellido y nombres", "nombre completo", "apellidos y nombres");
+  const cNom = cNomApe >= 0 ? -1 : col("nombre", "nombres");
+  const cApe = cNomApe >= 0 ? -1 : col("apellido", "apellidos");
+  const cProv = col("provincia", "prov");
+  let cDist = col("distrito", "municipio", "seccion", "comuna", "localidad", "departamento", "ciudad");
+  let cAfil = col("afiliacion", "agrupacion", "espacio", "partido politico", "afiliado a");
+  if (cDist < 0) cDist = col("partido");
+  else if (cAfil < 0) cAfil = col("partido");
+  const avisos = [];
+  if (cDni < 0) return { padron: [], avisos: ["No encontré una columna de DNI. El encabezado tiene que incluir una columna llamada DNI, Documento o Matrícula."] };
+  const provFija = cProv < 0 ? extra.prov || "" : "";
+  if (cProv < 0) avisos.push(provFija ? `El archivo no tiene columna de provincia: se tomó el distrito del archivo (${provFija}).` : "No hay columna de provincia: todos quedan en \"Sin provincia\".");
+  if (cDist < 0) avisos.push("No hay columna de distrito, sección o municipio: todos quedan en \"Sin distrito\".");
+  const vistos = new Set(), padron = [];
+  let malos = 0, repetidos = 0;
+  filas.slice(1).forEach((f) => {
+    if (!f.some((v) => String(v).trim())) return;
+    const dni = String(f[cDni] ?? "").replace(/\D/g, "").replace(/^0+/, "");
+    if (dni.length < 3 || dni.length > 9) { malos++; return; }
+    if (vistos.has(dni)) { repetidos++; return; }
+    vistos.add(dni);
+    const v = (i) => (i >= 0 ? String(f[i] ?? "").trim() : "");
+    const nombre = v(cNomApe) || [v(cNom), v(cApe)].filter(Boolean).join(" ") || "Sin nombre";
+    padron.push({ dni, nombre, prov: v(cProv) || provFija || "Sin provincia", dist: v(cDist) || "Sin distrito", afil: v(cAfil) || extra.afil || "" });
+  });
+  if (malos) avisos.push(`${malos} filas sin un DNI válido quedaron afuera.`);
+  if (repetidos) avisos.push(`${repetidos} DNI repetidos se cargaron una sola vez.`);
+  return { padron, avisos };
+}
+
+function cargarScript(src) {
+  return new Promise((ok, mal) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = ok; s.onerror = () => mal(new Error("No se pudo cargar el lector de Excel."));
+    document.head.appendChild(s);
+  });
+}
+
+// Devuelve { filas, extra }. En Excel usa la hoja con más filas y lee una hoja de parámetros si la hay.
+async function leerArchivo(file) {
+  const nombre = file.name.toLowerCase();
+  if (/\.(xlsx|xls|ods)$/.test(nombre)) {
+    if (!window.XLSX) await cargarScript("./vendor/xlsx.full.min.js");
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const hojas = wb.SheetNames.map((n) => window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: "" }).filter((r) => r.some((v) => String(v).trim())));
+    const extra = {};
+    hojas.forEach((h) => h.forEach((r) => {
+      const k = normal(r[0]), val = String(r[1] || "").trim();
+      if (r.filter((v) => String(v).trim()).length !== 2 || !val || val === "-") return;
+      if (k === "distrito" || k === "provincia") extra.prov = extra.prov || val;
+      if (k === "sigla partido") extra.afil = val;
+    }));
+    const filas = hojas.reduce((a, h) => (h.length > a.length ? h : a), []);
+    return { filas, extra };
+  }
+  return { filas: filasDesdeCSV(await file.text()), extra: {} };
+}
+
+async function huella(padron) {
+  const txt = padron.map((p) => [p.dni, p.prov, p.dist].join("|")).sort().join("\n");
+  try {
+    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+    return "0x" + Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  } catch (e) { return ""; }
+}
+
+// Se guarda compacto (los nombres de provincia, distrito y afiliación una sola vez) para que entren padrones grandes
+function guardarPadron(dato) {
+  try {
+    if (!dato) { localStorage.removeItem(CLAVE_PADRON); return true; }
+    const tablas = { prov: [], dist: [], afil: [] }, idx = {};
+    const i = (t, v) => { const k = t + "|" + v; if (!(k in idx)) { idx[k] = tablas[t].length; tablas[t].push(v); } return idx[k]; };
+    const filas = dato.padron.map((p) => [p.dni, p.nombre, i("prov", p.prov), i("dist", p.dist), i("afil", p.afil || "")]);
+    localStorage.setItem(CLAVE_PADRON, JSON.stringify({ v: 2, fuente: dato.fuente, ...tablas, filas }));
+    return true;
+  } catch (e) { try { localStorage.removeItem(CLAVE_PADRON); } catch (x) { /* nada */ } return false; }
+}
+function padronGuardado() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLAVE_PADRON) || "null");
+    if (!d) return null;
+    if (d.v === 2 && d.filas && d.filas.length) return { fuente: d.fuente, padron: d.filas.map(([dni, nombre, a, b, c]) => ({ dni, nombre, prov: d.prov[a], dist: d.dist[b], afil: d.afil[c] })) };
+    return d.padron && d.padron.length ? d : null;
+  } catch (e) { return null; }
+}
+
+// Preferencias simuladas para los votos de otros ciudadanos
+function listaAzar(prov) {
+  let h = 0; for (const c of prov) h = (h * 31 + c.charCodeAt(0)) % 997;
+  const a = 30 + (h % 12), b = 28 + ((h >> 2) % 12), c = 24 + ((h >> 4) % 10);
+  const x = Math.random() * 100;
+  return x < a ? "l2" : x < a + b ? "l14" : x < a + b + c ? "l27" : "bl";
+}
+
+function estadoInicial() {
+  const g = padronGuardado();
+  return {
+    tab: "voto", paso: 0,
+    padron: g ? g.padron : PADRON_PRUEBA,
+    fuente: g ? g.fuente : "Padrón de prueba (400 personas ficticias)",
+    avisosPadron: [],
+    votaron: {}, urna: [], alertas: [],
+    bloque: 1, ip: "190.18.xxx.xx", redNombre: "Wi-Fi", ipUsados: 0,
+    f: FORM_VACIO, sel: null, voto: null, anterior: null, previo: null,
+    filtro: "", abierta: "", q: "", buscado: "", auto: false,
+    cerrada: false, escrutinio: 0, claves: [], filtroRes: "",
+    cierre: Date.now() + (6 * 60 + 42) * 60000,
+  };
+}
+/* ------------------------------------------------------------------ */
+/* Estilos propios (lo que Tailwind no trae de fábrica)                */
+/* ------------------------------------------------------------------ */
+
+const CSS = `
+.va{font-family:Archivo,"Helvetica Neue",Arial,sans-serif;color:#10263d;color-scheme:light}
+.va h1,.va h2,.va .ancha{font-stretch:112%}
+.va h1:focus{outline:none}
+.va-alto{height:100vh;height:100dvh}
+@media(max-width:639px){.va-seguro{padding-top:env(safe-area-inset-top)}}
+.va-celeste{background:#74acdf}.va-azul{background:#0d3a6b}.va-azul-t{color:#0d3a6b}
+.va-btn{background:#0f4c8a;color:#fff}.va-btn:hover:not(:disabled){background:#0b3b6d}
+.va-btn:disabled{background:#dbe3ea;color:#5b6b7a;cursor:not-allowed}
+.va-13{font-size:13px;line-height:1.45}
+.va button:focus-visible,.va input:focus-visible,.va select:focus-visible{outline:3px solid #f2b51d;outline-offset:2px}
+.va-num{font-variant-numeric:tabular-nums}
+.va-hash{font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.va-barra{transition:width .7s cubic-bezier(.2,.7,.2,1)}
+.va-entra{animation:vaEntra .32s ease-out backwards}
+.va-pop{animation:vaPop .4s cubic-bezier(.2,1.5,.4,1) both}
+.va-cae{animation:vaCae 2.5s cubic-bezier(.5,0,.3,1) both}
+.va-scan{animation:vaScan 1s ease-in-out infinite alternate}
+.va-izq{animation:vaIzq .7s .35s cubic-bezier(.2,.7,.2,1) both}
+.va-der{animation:vaDer .7s .35s cubic-bezier(.2,.7,.2,1) both}
+.va-punto{animation:vaPop .25s both}
+.va-troquel{background-image:radial-gradient(circle at 6px 0,transparent 4px,#fff 4.5px);background-size:12px 8px;background-repeat:repeat-x;height:8px}
+.va-marco{width:100%;height:100%}
+@media(min-width:640px){.va-marco{width:404px;height:min(860px,calc(100% - 32px));border-radius:50px;padding:10px;background:#16202b;box-shadow:0 0 0 2px #3c4a59,0 30px 60px -18px rgba(8,34,64,.65)}
+.va-pantalla{border-radius:40px}}
+.va-lado{display:none}
+@media(min-width:1080px){.va-lado{display:block;width:260px}}
+@keyframes vaEntra{from{opacity:0;transform:translateX(14px)}}
+@keyframes vaPop{from{opacity:0;transform:scale(.6)}}
+@keyframes vaCae{0%,12%{transform:translateY(-34px)}70%,100%{transform:translateY(112px)}}
+@keyframes vaScan{from{top:6%}to{top:92%}}
+@keyframes vaIzq{from{transform:translateX(16px)}}
+@keyframes vaDer{from{transform:translateX(-16px)}}
+@media(prefers-reduced-motion:reduce){.va *{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
+`;
+
+/* ------------------------------------------------------------------ */
+/* Piezas compartidas                                                  */
+/* ------------------------------------------------------------------ */
+
+function Boton({ children, icono: I, className = "", ...p }) {
+  return (
+    <button type="button" {...p}
+      className={"va-btn w-full rounded-xl px-4 py-3 font-semibold text-base flex items-center justify-center gap-2 transition-colors " + className}>
+      {I && <I size={19} aria-hidden="true" />}{children}
+    </button>
+  );
+}
+
+function Secundario({ children, icono: I, className = "", ...p }) {
+  return (
+    <button type="button" {...p}
+      className={"rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold va-azul-t flex items-center justify-center gap-2 hover:bg-slate-50 disabled:text-slate-500 disabled:bg-slate-100 disabled:cursor-not-allowed transition-colors " + className}>
+      {I && <I size={17} aria-hidden="true" className="shrink-0" />}{children}
+    </button>
+  );
+}
+
+function Titulo({ children, className = "" }) {
+  const r = useRef(null);
+  useEffect(() => { r.current && r.current.focus({ preventScroll: true }); }, []);
+  return <h1 ref={r} tabIndex={-1} className={"text-2xl leading-tight font-bold va-azul-t " + className}>{children}</h1>;
+}
+
+function Logo() {
+  return (
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="9" fill="#74acdf" />
+      <path d="M12 5h12v13H12z" fill="#fff" />
+      <path d="M14.6 11.2l2.5 2.6 4.6-5" fill="none" stroke="#0f7a43" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 17h24v13a1.5 1.5 0 0 1-1.5 1.5h-21A1.5 1.5 0 0 1 6 30z" fill="#0d3a6b" />
+      <path d="M10 17h16v2.4H10z" fill="#fff" />
+    </svg>
+  );
+}
+
+// Urna con boleta: portada y pantalla de emisión
+function Urna({ animada, className = "" }) {
+  return (
+    <svg viewBox="0 0 320 200" className={className} aria-hidden="true">
+      <defs><clipPath id={animada ? "vaCorteA" : "vaCorteB"}><path d="M0-60h320v172H0z" /></clipPath></defs>
+      <ellipse cx="160" cy="188" rx="128" ry="10" fill="#4f8dc6" />
+      <path d="M72 96l22-18h132l22 18z" fill="#d9e8f5" />
+      <path d="M104 88h112l5 6H99z" fill="#0d3a6b" />
+      <g clipPath={`url(#${animada ? "vaCorteA" : "vaCorteB"})`}>
+        <g className={animada ? "va-cae" : ""}>
+          <g transform={animada ? "" : "translate(0 2)"}>
+            <path d="M118 6h84v96h-84z" fill="#fff" />
+            <path d="M194 6h8v96h-8z" fill="#dfeaf4" />
+            <path d="M128 18h40v6h-40z" fill="#0d3a6b" />
+            {[0, 1, 2].map((i) => (
+              <g key={i}>
+                <path d={`M128 ${34 + i * 16}h10v10h-10z`} fill="none" stroke="#0d3a6b" strokeWidth="1.8" />
+                <path d={`M144 ${37 + i * 16}h${i === 1 ? 36 : 42}v4h-${i === 1 ? 36 : 42}z`} fill={["#1668b8", "#c9791a", "#7a3ea8"][i]} />
+              </g>
+            ))}
+          </g>
+        </g>
+      </g>
+      <path d="M72 96h176v86a5 5 0 0 1-5 5H77a5 5 0 0 1-5-5z" fill="#fff" />
+      <path d="M214 96h34v86a5 5 0 0 1-5 5h-29z" fill="#dfeaf4" />
+      <path d="M72 112h176v13H72zM72 160h176v13H72z" fill="#74acdf" />
+      <path d="M214 112h34v13h-34zM214 160h34v13h-34z" fill="#5b97cf" />
+      <rect x="140" y="127" width="40" height="31" rx="5" fill="#0d3a6b" />
+      <path d="M151 142l6.500 7 12.500-14" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Modo Votante                                                        */
+/* ------------------------------------------------------------------ */
+
+const PILARES = [
+  [Fingerprint, "DNI, biometría y padrón", "Solo votan las personas del padrón definitivo, que se publica antes de la elección."],
+  [Router, "Alertas por red compartida", "Si muchos votos salen de una misma conexión, los fiscales reciben una alerta. Nadie queda bloqueado."],
+  [Repeat, "Voto en doble sobre", "Podés cambiar tu voto y solo cuenta el último, sin que nadie sepa qué votaste."],
+  [Lock, "Resultados al cierre", "Durante la jornada solo se publica cuánta gente votó. Los votos se abren todos juntos al cierre."],
+];
+
+function Bienvenida({ s, ir }) {
+  return (
+    <div className="va-entra">
+      <div className="va-celeste px-5 pt-5">
+        <Titulo>Interna Abierta - Definición de Candidaturas</Titulo>
+        <p className="mt-2 text-base va-azul-t">Votá desde tu celular con identidad validada y voto secreto.</p>
+        <Urna className="h-32 mx-auto block mt-2" />
+      </div>
+      <ul className="px-5 pt-4 space-y-3">
+        {PILARES.map(([I, t, d]) => (
+          <li key={t} className="flex gap-3">
+            <I size={26} className="shrink-0 mt-0.5 text-sky-700" aria-hidden="true" />
+            <div><h2 className="font-bold text-base leading-snug">{t}</h2><p className="text-sm text-slate-600 mt-0.5">{d}</p></div>
+          </li>
+        ))}
+      </ul>
+      <div className="sticky bottom-0 bg-white px-5 pt-3 pb-5 mt-3">
+        {s.cerrada
+          ? <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm font-semibold flex gap-2" role="status"><Lock size={18} className="shrink-0" aria-hidden="true" />La urna ya cerró. Mirá el escrutinio en Auditoría.</p>
+          : <Boton icono={Vote} onClick={ir}>Comenzar a votar</Boton>}
+      </div>
+    </div>
+  );
+}
+
+function Campo({ id, label, ayuda, error, children }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-semibold mb-1">{label}</label>
+      {children}
+      {error ? <p className="va-13 text-red-800 mt-1" role="alert">{error}</p> : ayuda && <p className="va-13 text-slate-600 mt-1">{ayuda}</p>}
+    </div>
+  );
+}
+const INPUT = "w-full h-12 rounded-xl border border-slate-400 bg-white px-3 text-base disabled:bg-slate-100 disabled:text-slate-600 va-num";
+
+function Listo({ children }) {
+  return <p className="va-pop flex items-center gap-2 text-sm font-semibold text-emerald-800" role="status"><CheckCircle2 size={20} className="shrink-0" aria-hidden="true" />{children}</p>;
+}
+
+function Camara({ listo, cancelar }) {
+  const [fase, setFase] = useState(0);
+  useEffect(() => {
+    const t = [setTimeout(() => setFase(1), 1000), setTimeout(() => setFase(2), 2000), setTimeout(listo, 2800)];
+    return () => t.forEach(clearTimeout);
+  }, []);
+  return (
+    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-white text-center" style={{ background: "#0b1f36" }} role="dialog" aria-label="Prueba de vida facial simulada">
+      <div className="relative overflow-hidden" style={{ width: 220, height: 280, borderRadius: "50%", background: "#1d4064", boxShadow: `0 0 0 5px ${fase === 2 ? "#3fbf7f" : "#74acdf"}`, transition: "box-shadow .3s" }}>
+        <svg viewBox="0 0 220 280" className="absolute inset-0 w-full h-full" aria-hidden="true">
+          <path d="M20 290c0-56 40-78 90-78s90 22 90 78z" fill="#5d8fbd" />
+          <path d="M88 180h44v42c-12 14-32 14-44 0z" fill="#86b3dc" />
+          <path d="M60 118c0-42 20-64 50-64s50 22 50 64-22 80-50 80-50-38-50-80z" fill="#a9cdec" />
+          <path d="M56 116c-4-52 22-76 56-76s58 24 52 76c-8-26-20-38-36-42-24 10-58 6-72 42z" fill="#36648f" />
+          {fase === 1
+            ? <path d="M82 128h20M118 128h20" stroke="#0b1f36" strokeWidth="4" strokeLinecap="round" />
+            : <g fill="#0b1f36"><circle cx="92" cy="127" r="5" /><circle cx="128" cy="127" r="5" /></g>}
+          <path d="M96 164c8 7 20 7 28 0" fill="none" stroke="#0b1f36" strokeWidth="4" strokeLinecap="round" />
+        </svg>
+        {fase < 2 && <span className="va-scan absolute left-0 right-0" style={{ height: 3, background: "#d6ecff" }} />}
+        {fase === 2 && <span className="va-pop absolute inset-0 flex items-center justify-center"><CheckCircle2 size={84} color="#fff" fill="#0f7a43" /></span>}
+      </div>
+      <p className="mt-7 text-xl font-bold" aria-live="polite">{["Mirá de frente a la cámara", "Ahora parpadeá", "Biometría confirmada"][fase]}</p>
+      <p className="mt-2 text-sm" style={{ color: "#c5dcf0" }}>Cámara simulada: la demo no toma ninguna imagen.</p>
+      <button type="button" onClick={cancelar} className="mt-6 px-5 py-3 text-base font-semibold underline">Cancelar</button>
+    </div>
+  );
+}
+
+function Identidad(p) {
+  return p.s.modoSim ? <IdentidadSimulada {...p} /> : <IdentidadReal {...p} />;
+}
+
+function IdentidadSimulada({ s, set, setF, simularRed }) {
+  const f = s.f;
+  const [camara, setCamara] = useState(false);
+  const [errCod, setErrCod] = useState("");
+  const tareas = useRef([]);
+  const luego = (fn, ms) => tareas.current.push(setTimeout(fn, ms));
+  useEffect(() => {
+    if (f.sms === "enviando") setF({ sms: "no" });
+    if (f.doc === "frente" || f.doc === "dorso") setF({ doc: "no" });
+    return () => tareas.current.forEach(clearTimeout);
+  }, []);
+
+  const persona = f.dni.length >= 6 ? s.padron.find((p) => p.dni === f.dni) : null;
+  const yaVoto = persona && s.votaron[persona.dni];
+  const noEsta = f.dni.length >= 7 && !persona;
+  const datosOk = !!persona && f.tramite.length === 11;
+  const docOk = f.doc === "ok", smsOk = f.sms === "ok", selfieOk = f.selfie === "ok";
+  const faltan = [!datosOk && "datos personales", !smsOk && "verificar celular", !docOk && "escanear DNI", !selfieOk && "prueba de vida"].filter(Boolean);
+  const alerta = s.ipUsados >= LIMITE_IP;
+
+  const completar = () => {
+    const libres = s.padron.filter((p) => !s.votaron[p.dni]);
+    const p = (libres.length ? libres : s.padron)[azar(0, (libres.length ? libres : s.padron).length - 1)];
+    setF({ dni: p.dni, tramite: "00" + azar(100000000, 999999999), cel: f.cel || "11 5555 " + azar(1000, 9999) });
+  };
+  const enviar = () => { setErrCod(""); setF({ sms: "enviando", codigo: "" }); luego(() => setF({ sms: "enviado" }), 900); };
+  const verificar = () => {
+    if (f.codigo === CODIGO_DEMO) { setErrCod(""); setF({ sms: "ok" }); }
+    else setErrCod(`El código no coincide. Ingresá ${CODIGO_DEMO}.`);
+  };
+  const escanear = () => {
+    setF({ doc: "frente" });
+    luego(() => setF({ doc: "dorso" }), 600);
+    luego(() => setF({ doc: "ok" }), 1200);
+  };
+
+  return (
+    <div className="va-entra">
+      {camara && <Camara cancelar={() => setCamara(false)} listo={() => { setCamara(false); setF({ selfie: "ok" }); }} />}
+      <div className={(alerta ? "bg-amber-50 border-amber-300" : "bg-emerald-50 border-emerald-200") + " border-b px-5 py-3"}>
+        <p className={"flex gap-2 text-sm font-semibold va-num " + (alerta ? "text-amber-950" : "text-emerald-900")}>
+          {alerta ? <AlertTriangle size={19} className="shrink-0 mt-0.5" aria-hidden="true" /> : <ShieldCheck size={19} className="shrink-0 mt-0.5" aria-hidden="true" />}
+          {alerta
+            ? `Ya salieron ${s.ipUsados} votos desde esta conexión (IP ${s.ip}). Los fiscales recibieron una alerta para revisarlos. Podés votar igual.`
+            : `Conexión ${s.redNombre}, IP ${s.ip}: ${s.ipUsados} ${s.ipUsados === 1 ? "voto" : "votos"} desde esta red. Con más de ${LIMITE_IP}, se avisa a los fiscales.`}
+        </p>
+        <button type="button" onClick={simularRed} className="mt-1 ml-7 py-2 va-13 font-semibold underline va-azul-t">
+          Simular 20 votos desde la misma red
+        </button>
+      </div>
+
+      <div className="px-5 pt-4">
+        <Titulo>Validá tu identidad</Titulo>
+        <button type="button" onClick={() => set({ modoSim: false })} className="mt-1 py-1 va-13 font-semibold underline va-azul-t">Usar la cámara real</button>
+
+        <section className="mt-4 space-y-3">
+          <h2 className="font-bold text-lg">Datos personales</h2>
+          {f.doc === "no" && <Secundario icono={Wand2} className="w-full min-h-12" onClick={completar}>Completar con alguien del padrón</Secundario>}
+          <Campo id="dni" label="Número de DNI" ayuda="Sin puntos. Tiene que estar en el padrón."
+            error={noEsta && "Este DNI no está en el padrón. Si es un error, el reclamo se hace antes de que cierre el padrón."}>
+            <input id="dni" className={INPUT} inputMode="numeric" autoComplete="off" disabled={f.doc !== "no"} value={f.dni} onChange={(e) => setF({ dni: digitos(e.target.value, 9) })} />
+          </Campo>
+          {persona && (
+            <div className="va-pop rounded-xl bg-sky-50 border border-sky-200 px-3 py-3 text-sm" role="status">
+              <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />En el padrón: {persona.nombre}</p>
+              <p className="mt-1 text-slate-700 flex items-center gap-2"><MapPin size={16} className="shrink-0" aria-hidden="true" />{persona.dist}, {persona.prov}{persona.afil ? ` · ${persona.afil}` : ""}</p>
+              {yaVoto && <p className="mt-2 text-amber-950 bg-amber-100 rounded-lg px-2 py-2 flex gap-2"><Repeat size={16} className="shrink-0 mt-0.5" aria-hidden="true" />Esta persona ya votó. Si sigue, su voto nuevo reemplaza al anterior.</p>}
+            </div>
+          )}
+          <Campo id="tramite" label="Número de Trámite" ayuda={`11 dígitos, del frente del DNI. Para la demo sirve cualquiera (${f.tramite.length}/11).`}>
+            <input id="tramite" className={INPUT} inputMode="numeric" autoComplete="off" disabled={f.doc !== "no"} value={f.tramite} onChange={(e) => setF({ tramite: digitos(e.target.value, 11) })} />
+          </Campo>
+        </section>
+
+        <section className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+          <h2 className="font-bold text-lg">Validación por SMS</h2>
+          <Campo id="cel" label="Número de celular" ayuda={f.sms === "no" ? "Con código de área, sin 0 ni 15." : ""}>
+            <input id="cel" className={INPUT} inputMode="tel" autoComplete="off" disabled={f.sms !== "no"} value={f.cel}
+              onChange={(e) => setF({ cel: e.target.value.replace(/[^\d ]/g, "").slice(0, 14) })} />
+          </Campo>
+          {(f.sms === "no" || f.sms === "enviando") && (
+            <Secundario icono={f.sms === "enviando" ? Loader2 : MessageSquare} className={"w-full min-h-12 " + (f.sms === "enviando" ? "animate-pulse" : "")}
+              disabled={f.sms === "enviando" || f.cel.replace(/\D/g, "").length < 10} onClick={enviar}>
+              {f.sms === "enviando" ? "Enviando código..." : "Enviar código SMS"}
+            </Secundario>
+          )}
+          {f.sms === "enviado" && (
+            <div className="va-entra space-y-3">
+              <button type="button" onClick={() => setF({ codigo: CODIGO_DEMO })}
+                className="w-full text-left rounded-xl bg-sky-100 px-3 py-3 text-sm text-sky-950 flex gap-2 items-center">
+                <Info size={18} className="shrink-0" aria-hidden="true" /><span><b className="va-num">Código demo: {CODIGO_DEMO}</b>. Tocá para completarlo.</span>
+              </button>
+              <Campo id="codigo" label="Código de 6 dígitos" error={errCod}>
+                <input id="codigo" className={INPUT + " text-center text-xl font-bold tracking-widest"} inputMode="numeric" autoComplete="off" value={f.codigo}
+                  onChange={(e) => { setErrCod(""); setF({ codigo: digitos(e.target.value, 6) }); }} />
+              </Campo>
+              <Secundario icono={Smartphone} className="w-full min-h-12" disabled={f.codigo.length < 6} onClick={verificar}>Verificar celular</Secundario>
+              <button type="button" onClick={() => { setErrCod(""); setF({ sms: "no", codigo: "" }); }} className="py-2 text-sm font-semibold underline va-azul-t">Corregir el número</button>
+            </div>
+          )}
+          {smsOk && <Listo>Celular verificado</Listo>}
+        </section>
+
+        <section className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+          <h2 className="font-bold text-lg">Documento y biometría</h2>
+          {docOk ? <Listo>Código del DNI leído: coincide con el padrón</Listo> : f.doc === "no" ? (
+            <>
+              <Secundario icono={CreditCard} className="w-full min-h-12" disabled={!datosOk} onClick={escanear}>Escanear frente y dorso del DNI</Secundario>
+              {!datosOk && <p className="va-13 text-slate-600">Completá primero tus datos personales.</p>}
+            </>
+          ) : (
+            <div className="rounded-xl p-4" style={{ background: "#0b1f36" }} role="status">
+              <div className="relative mx-auto rounded-lg overflow-hidden" style={{ width: 200, height: 126, background: "#d6e8f7" }}>
+                {f.doc === "frente"
+                  ? <div className="p-3 flex gap-3"><span className="rounded flex items-end justify-center" style={{ width: 52, height: 66, background: "#8fb9de" }}><User size={46} color="#36648f" /></span><span className="flex-1 space-y-2 pt-1">{[90, 70, 80, 50].map((w, i) => <i key={i} className="block h-2 rounded" style={{ width: w + "%", background: "#8fb9de" }} />)}</span></div>
+                  : <div className="p-3"><div style={{ height: 46, background: "repeating-linear-gradient(90deg,#10263d 0 2px,#d6e8f7 2px 5px,#10263d 5px 9px,#d6e8f7 9px 11px)" }} /><i className="block h-2 rounded mt-4" style={{ width: "80%", background: "#8fb9de" }} /><i className="block h-2 rounded mt-2" style={{ width: "60%", background: "#8fb9de" }} /></div>}
+                <span className="va-scan absolute left-0 right-0" style={{ height: 3, background: "#1668b8" }} />
+              </div>
+              <p className="text-white text-sm font-semibold text-center mt-3">{f.doc === "frente" ? "Leyendo el frente..." : "Leyendo el código del dorso..."}</p>
+            </div>
+          )}
+          {selfieOk ? <Listo>Tu cara coincide con la foto del DNI</Listo> : (
+            <>
+              <Secundario icono={ScanFace} className="w-full min-h-12" disabled={!docOk} onClick={() => setCamara(true)}>Prueba de vida facial (Selfie)</Secundario>
+              {!docOk && datosOk && <p className="va-13 text-slate-600">Se habilita después de escanear el DNI.</p>}
+            </>
+          )}
+        </section>
+      </div>
+
+      <div className="sticky bottom-0 bg-white border-t border-slate-200 px-5 pt-3 pb-5 mt-6">
+        {faltan.length > 0 && <p className="va-13 text-slate-600 mb-2">Falta: {faltan.join(", ")}.</p>}
+        <Boton icono={Mail} disabled={faltan.length > 0}
+          onClick={() => set((x) => ({ paso: 2, persona, previo: x.votaron[persona.dni] ? x.votaron[persona.dni].hash : null }))}>Preparar mi doble sobre</Boton>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Validación real en el dispositivo: DNI (PDF417), prueba de vida y   */
+/* comparación de cara. Todo corre en el celular; no se envían fotos.  */
+/* ------------------------------------------------------------------ */
+
+const BASE_VENDOR = "./vendor/";
+let promesaZXing = null, promesaFaceApi = null, promesaMP = null;
+
+function cargarScriptUnaVez(src) {
+  return new Promise((ok, mal) => {
+    if (document.querySelector(`script[data-src="${src}"]`)) return ok();
+    const s = document.createElement("script");
+    s.src = src; s.dataset.src = src; s.onload = ok; s.onerror = () => mal(new Error("No se pudo cargar " + src));
+    document.head.appendChild(s);
+  });
+}
+function cargarZXing() {
+  if (!promesaZXing) promesaZXing = cargarScriptUnaVez(BASE_VENDOR + "zxing/index.js").then(() => {
+    window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p, pre) => (p.endsWith(".wasm") ? BASE_VENDOR + "zxing/" + p : pre + p) } });
+    return window.ZXingWASM;
+  });
+  return promesaZXing;
+}
+function cargarFaceApi() {
+  if (!promesaFaceApi) promesaFaceApi = cargarScriptUnaVez(BASE_VENDOR + "face-api/face-api.js").then(async () => {
+    const f = window.faceapi;
+    await f.tf.ready();
+    await Promise.all([
+      f.nets.ssdMobilenetv1.loadFromUri(BASE_VENDOR + "face-api/model"),
+      f.nets.faceLandmark68Net.loadFromUri(BASE_VENDOR + "face-api/model"),
+      f.nets.faceRecognitionNet.loadFromUri(BASE_VENDOR + "face-api/model"),
+    ]);
+    return f;
+  });
+  return promesaFaceApi;
+}
+function cargarMediaPipe() {
+  if (!promesaMP) promesaMP = import(BASE_VENDOR + "mediapipe/vision_bundle.mjs").then(async (v) => {
+    const files = await v.FilesetResolver.forVisionTasks(new URL(BASE_VENDOR + "mediapipe/wasm", location.href).href);
+    return v.FaceLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: BASE_VENDOR + "mediapipe/face_landmarker.task", delegate: "GPU" },
+      runningMode: "VIDEO", numFaces: 2, outputFaceBlendshapes: true,
+    });
+  });
+  return promesaMP;
+}
+
+// Lee los datos del código PDF417 del DNI argentino (formato tarjeta y libreta)
+function leerDatosDNI(texto) {
+  const partes = texto.split("@").map((x) => x.trim());
+  const dni = (partes.find((x) => /^\d{7,8}$/.test(x)) || "").replace(/^0+/, "");
+  const tramite = partes.find((x) => /^\d{11}$/.test(x)) || "";
+  const letras = partes.filter((x) => /^[A-ZÁÉÍÓÚÑÜ' .-]{2,}$/i.test(x) && !/^[MFX]$/.test(x));
+  return dni ? { dni, tramite, apellido: letras[0] || "", nombre: letras[1] || "" } : null;
+}
+
+function usarCamara(modo) {
+  const video = useRef(null);
+  const [error, setError] = useState("");
+  const [lista, setLista] = useState(false);
+  useEffect(() => {
+    let stream = null, vivo = true;
+    (async () => {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("sin cámara");
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: modo, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+        if (!vivo) { stream.getTracks().forEach((t) => t.stop()); return; }
+        const v = video.current;
+        v.srcObject = stream; v.setAttribute("playsinline", ""); v.muted = true;
+        await v.play();
+        setLista(true);
+      } catch (e) {
+        setError(e && e.name === "NotAllowedError" ? "No hay permiso para usar la cámara. Habilitalo en la configuración del navegador." : "No se pudo abrir la cámara de este dispositivo.");
+      }
+    })();
+    return () => { vivo = false; if (stream) stream.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  return { video, error, lista };
+}
+
+function cuadro(video, escala = 1) {
+  const c = document.createElement("canvas");
+  c.width = Math.round(video.videoWidth * escala); c.height = Math.round(video.videoHeight * escala);
+  c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function caraDeImagen(fuente) {
+  const f = await cargarFaceApi();
+  const todas = await f.detectAllFaces(fuente, new f.SsdMobilenetv1Options({ minConfidence: 0.35 })).withFaceLandmarks().withFaceDescriptors();
+  if (!todas.length) return null;
+  return todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0].descriptor;
+}
+
+function PantallaCamara({ titulo, children, video, espejo, cancelar, pie }) {
+  return (
+    <div className="absolute inset-0 z-20 flex flex-col text-white" style={{ background: "#0b1f36" }} role="dialog" aria-label={titulo}>
+      <div className="px-5 pt-5 pb-3"><p className="text-xl font-bold">{titulo}</p>{children}</div>
+      <div className="relative flex-1 min-h-0 mx-4 rounded-2xl overflow-hidden" style={{ background: "#000" }}>
+        <video ref={video} className="absolute inset-0 w-full h-full object-cover" style={espejo ? { transform: "scaleX(-1)" } : {}} playsInline muted />
+        {pie && <div className="absolute inset-0 pointer-events-none">{pie}</div>}
+      </div>
+      <div className="px-5 py-4 flex flex-col gap-2">
+        <p className="va-13 text-center" style={{ color: "#c5dcf0" }}>Las imágenes se procesan en este dispositivo y no se envían a ningún servidor.</p>
+        <button type="button" onClick={cancelar} className="py-3 text-base font-semibold underline">Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+function EscanerDNI({ listo, cancelar }) {
+  const { video, error, lista } = usarCamara("environment");
+  const [msj, setMsj] = useState("Cargando el lector (la primera vez tarda unos segundos)...");
+  const [archivoErr, setArchivoErr] = useState("");
+  const input = useRef(null);
+  const hecho = useRef(false);
+
+  const procesar = async (lienzo, datos) => {
+    hecho.current = true;
+    setMsj("Código leído. Buscando la foto del DNI...");
+    const desc = await caraDeImagen(lienzo);
+    listo({ ...datos, descriptor: desc });
+  };
+
+  useEffect(() => {
+    if (!lista) return;
+    let vivo = true, t = null;
+    cargarZXing().then((Z) => {
+      if (!vivo) return;
+      setMsj("Apuntá al frente del DNI, donde está el código de barras ancho. Que entre entero y con buena luz.");
+      cargarFaceApi().catch(() => {});
+      const ciclo = async () => {
+        if (!vivo || hecho.current) return;
+        const v = video.current;
+        if (v && v.videoWidth) {
+          const c = cuadro(v);
+          const img = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+          try {
+            const r = await Z.readBarcodes(img, { formats: ["PDF417"], tryHarder: true, maxNumberOfSymbols: 1 });
+            const d = r[0] && r[0].isValid && leerDatosDNI(r[0].text);
+            if (d && vivo && !hecho.current) return procesar(c, d);
+          } catch (e) { /* sigue intentando */ }
+        }
+        t = setTimeout(ciclo, 250);
+      };
+      ciclo();
+    }).catch(() => setMsj("No se pudo cargar el lector. Revisá la conexión."));
+    return () => { vivo = false; clearTimeout(t); };
+  }, [lista]);
+
+  const desdeArchivo = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setArchivoErr(""); setMsj("Leyendo la foto...");
+    try {
+      const Z = await cargarZXing();
+      const bmp = await createImageBitmap(file);
+      const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+      c.getContext("2d").drawImage(bmp, 0, 0);
+      const r = await Z.readBarcodes(c.getContext("2d").getImageData(0, 0, c.width, c.height), { formats: ["PDF417"], tryHarder: true, maxNumberOfSymbols: 1 });
+      const d = r[0] && r[0].isValid && leerDatosDNI(r[0].text);
+      if (!d) { setArchivoErr("No encontré el código del DNI en esa foto. Probá con otra más nítida."); return; }
+      procesar(c, d);
+    } catch (err) { setArchivoErr("No pude leer esa foto."); }
+  };
+
+  return (
+    <PantallaCamara titulo="Escaneá tu DNI" video={video} cancelar={cancelar}
+      pie={<div className="absolute left-[6%] right-[6%] top-1/2 -translate-y-1/2 rounded-xl" style={{ aspectRatio: "1.58", border: "3px solid #74acdf", boxShadow: "0 0 0 2000px rgba(0,0,0,.35)" }} />}>
+      <p className="text-sm mt-1" style={{ color: "#c5dcf0" }} aria-live="polite">{error || msj}</p>
+      {(error || lista) && (
+        <>
+          <input ref={input} type="file" accept="image/*" className="hidden" onChange={desdeArchivo} />
+          <button type="button" onClick={() => input.current && input.current.click()} className="mt-2 text-sm font-semibold underline">O subí una foto del frente del DNI</button>
+          {archivoErr && <p className="va-13 mt-1" style={{ color: "#ffd18a" }}>{archivoErr}</p>}
+        </>
+      )}
+    </PantallaCamara>
+  );
+}
+
+// Prueba de vida: parpadear y girar la cabeza, en orden al azar. Después se toma la cara de frente.
+function SelfieReal({ listo, cancelar }) {
+  const { video, error, lista } = usarCamara("user");
+  const orden = useRef(Math.random() < 0.5 ? ["parpadeo", "giro"] : ["giro", "parpadeo"]);
+  const [paso, setPaso] = useState(0);
+  const [msj, setMsj] = useState("Cargando la prueba de vida (la primera vez tarda unos segundos)...");
+  const est = useRef({ ojosCerrados: false, girado: false, paso: 0, fin: false });
+  const TEXTOS = { parpadeo: "Parpadeá despacio", giro: "Girá la cabeza hacia un costado y volvé" };
+
+  useEffect(() => {
+    if (!lista) return;
+    let vivo = true, raf = 0;
+    Promise.all([cargarMediaPipe(), cargarFaceApi()]).then(([fl]) => {
+      if (!vivo) return;
+      setMsj("");
+      const ciclo = async () => {
+        if (!vivo || est.current.fin) return;
+        const v = video.current;
+        if (v && v.readyState >= 2) {
+          const r = fl.detectForVideo(v, performance.now());
+          const caras = r.faceLandmarks || [];
+          const e = est.current;
+          if (caras.length > 1) setMsj("Tiene que haber una sola persona frente a la cámara.");
+          else if (!caras.length) setMsj("No te veo. Poné la cara dentro del óvalo.");
+          else {
+            setMsj("");
+            const lm = caras[0];
+            const bs = {}; ((r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories) || []).forEach((c) => { bs[c.categoryName] = c.score; });
+            const parp = ((bs.eyeBlinkLeft || 0) + (bs.eyeBlinkRight || 0)) / 2;
+            const izq = lm[33], der = lm[263], nariz = lm[1];
+            const giro = (nariz.x - izq.x) / ((der.x - izq.x) || 1);
+            const actual = orden.current[e.paso];
+            if (actual === "parpadeo") {
+              if (parp > 0.55) e.ojosCerrados = true;
+              else if (e.ojosCerrados && parp < 0.25) { e.ojosCerrados = false; e.paso++; setPaso(e.paso); }
+            } else if (actual === "giro") {
+              if (giro < 0.3 || giro > 0.7) e.girado = true;
+              else if (e.girado && giro > 0.42 && giro < 0.58) { e.girado = false; e.paso++; setPaso(e.paso); }
+            } else if (e.paso >= 2 && giro > 0.4 && giro < 0.6 && parp < 0.3) {
+              e.fin = true;
+              setMsj("Comparando con la foto de tu DNI...");
+              const desc = await caraDeImagen(cuadro(v));
+              if (!desc) { e.fin = false; setMsj("No pude tomar bien tu cara. Quedate quieto mirando de frente."); }
+              else return listo(desc);
+            }
+          }
+        }
+        raf = requestAnimationFrame(ciclo);
+      };
+      ciclo();
+    }).catch(() => setMsj("No se pudo cargar la prueba de vida. Revisá la conexión."));
+    return () => { vivo = false; cancelAnimationFrame(raf); };
+  }, [lista]);
+
+  const instr = paso < 2 ? TEXTOS[orden.current[paso]] : "Ahora mirá de frente, quieto";
+  return (
+    <PantallaCamara titulo="Prueba de vida" video={video} espejo cancelar={cancelar}
+      pie={<div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: "62%", aspectRatio: "0.78", borderRadius: "50%", border: `4px solid ${paso >= 2 ? "#3fbf7f" : "#74acdf"}`, boxShadow: "0 0 0 2000px rgba(11,31,54,.45)" }} />}>
+      <p className="text-lg font-bold mt-1" aria-live="polite">{error || msj || instr}</p>
+      <div className="flex gap-2 mt-2" aria-hidden="true">
+        {[0, 1].map((i) => <span key={i} className={"h-2 flex-1 rounded-full " + (i < paso ? "bg-emerald-500" : "bg-slate-600")} />)}
+      </div>
+    </PantallaCamara>
+  );
+}
+
+const UMBRAL_OK = 0.5, UMBRAL_DUDA = 0.6;
+function distancia(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2; return Math.sqrt(s); }
+
+function IdentidadReal({ s, set, simularRed }) {
+  const [escaner, setEscaner] = useState(false);
+  const [selfie, setSelfie] = useState(false);
+  const [dniLeido, setDniLeido] = useState(null);
+  const [cara, setCara] = useState(null); // { d, resultado }
+  const persona = dniLeido ? s.padron.find((p) => p.dni === dniLeido.dni) : null;
+  const yaVoto = persona && s.votaron[persona.dni];
+  const alerta = s.ipUsados >= LIMITE_IP;
+
+  const agregarDemo = () => {
+    const p = { dni: dniLeido.dni, nombre: [dniLeido.nombre, dniLeido.apellido].filter(Boolean).join(" ") || "Persona de prueba", prov: "Prueba", dist: "Agregado en la demo", afil: "" };
+    set((x) => ({ padron: [p, ...x.padron] }));
+  };
+  const comparar = (desc) => {
+    setSelfie(false);
+    if (!dniLeido.descriptor) { setCara({ d: null, resultado: "sinfoto" }); return; }
+    const d = distancia(desc, dniLeido.descriptor);
+    setCara({ d, resultado: d <= UMBRAL_OK ? "ok" : d <= UMBRAL_DUDA ? "duda" : "no" });
+  };
+  const puede = persona && cara && (cara.resultado === "ok" || cara.resultado === "duda");
+  const similitud = cara && cara.d != null ? Math.max(0, Math.min(100, Math.round((1 - cara.d / 1.2) * 100))) : null;
+
+  return (
+    <div className="va-entra">
+      {escaner && <EscanerDNI cancelar={() => setEscaner(false)} listo={(d) => { setEscaner(false); setDniLeido(d); setCara(null); }} />}
+      {selfie && <SelfieReal cancelar={() => setSelfie(false)} listo={comparar} />}
+      <div className={(alerta ? "bg-amber-50 border-amber-300" : "bg-emerald-50 border-emerald-200") + " border-b px-5 py-3"}>
+        <p className={"flex gap-2 text-sm font-semibold va-num " + (alerta ? "text-amber-950" : "text-emerald-900")}>
+          {alerta ? <AlertTriangle size={19} className="shrink-0 mt-0.5" aria-hidden="true" /> : <ShieldCheck size={19} className="shrink-0 mt-0.5" aria-hidden="true" />}
+          {alerta ? `Ya salieron ${s.ipUsados} votos desde esta conexión. Los fiscales recibieron una alerta. Podés votar igual.` : `Conexión verificada: ${s.ipUsados} ${s.ipUsados === 1 ? "voto" : "votos"} desde esta red.`}
+        </p>
+      </div>
+      <div className="px-5 pt-4">
+        <Titulo>Validá tu identidad</Titulo>
+        <p className="mt-1 text-sm text-slate-600">Con la cámara de tu celular. Nada sale del dispositivo.</p>
+
+        <section className="mt-5 space-y-3">
+          <h2 className="font-bold text-lg">1. Tu DNI</h2>
+          {!dniLeido ? (
+            <Secundario icono={CreditCard} className="w-full min-h-12" onClick={() => setEscaner(true)}>Escanear el DNI con la cámara</Secundario>
+          ) : (
+            <div className="va-pop rounded-xl bg-sky-50 border border-sky-200 px-3 py-3 text-sm">
+              <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />DNI {miles(Number(dniLeido.dni))} leído del código</p>
+              {(dniLeido.apellido || dniLeido.nombre) && <p className="mt-1 text-slate-700">{dniLeido.apellido}{dniLeido.nombre ? ", " + dniLeido.nombre : ""}</p>}
+              {!dniLeido.descriptor && <p className="mt-1 text-amber-900">No encontré bien la foto en el DNI. Volvé a escanearlo con más luz para poder comparar tu cara.</p>}
+              {persona ? (
+                <p className="mt-2 text-slate-700 flex items-center gap-2"><MapPin size={16} className="shrink-0" aria-hidden="true" />En el padrón: {persona.dist}, {persona.prov}</p>
+              ) : (
+                <div className="mt-2 rounded-lg bg-red-50 text-red-900 px-2 py-2">
+                  <p>Este DNI no está en el padrón cargado.</p>
+                  <button type="button" onClick={agregarDemo} className="mt-1 font-semibold underline">Agregarme al padrón solo para probar</button>
+                </div>
+              )}
+              {yaVoto && <p className="mt-2 text-amber-950 bg-amber-100 rounded-lg px-2 py-2 flex gap-2"><Repeat size={16} className="shrink-0 mt-0.5" aria-hidden="true" />Ya votaste. Si seguís, tu voto nuevo reemplaza al anterior.</p>}
+              <button type="button" onClick={() => setEscaner(true)} className="mt-2 text-sm font-semibold underline va-azul-t">Escanear otra vez</button>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-6 pt-5 border-t border-slate-200 space-y-3">
+          <h2 className="font-bold text-lg">2. Prueba de vida</h2>
+          {!cara ? (
+            <>
+              <Secundario icono={ScanFace} className="w-full min-h-12" disabled={!persona} onClick={() => setSelfie(true)}>Hacer la prueba de vida (selfie)</Secundario>
+              {!persona && <p className="va-13 text-slate-600">Se habilita después de escanear un DNI que esté en el padrón.</p>}
+            </>
+          ) : (
+            <div className={"va-pop rounded-xl px-3 py-3 text-sm " + (cara.resultado === "ok" ? "bg-emerald-50 border border-emerald-300 text-emerald-950" : cara.resultado === "duda" ? "bg-amber-50 border border-amber-300 text-amber-950" : "bg-red-50 border border-red-300 text-red-950")} role="status">
+              <p className="font-bold">
+                {cara.resultado === "ok" && "Prueba de vida superada. Tu cara coincide con la del DNI."}
+                {cara.resultado === "duda" && "Prueba de vida superada, pero la coincidencia con el DNI es dudosa."}
+                {cara.resultado === "no" && "Tu cara no coincide con la foto del DNI."}
+                {cara.resultado === "sinfoto" && "No hay foto del DNI para comparar. Escanealo de nuevo."}
+              </p>
+              {similitud != null && <p className="mt-1 va-num">Similitud: {similitud}% (distancia {cara.d.toFixed(2)})</p>}
+              {cara.resultado === "duda" && <p className="mt-1">En el sistema real este caso pasa a revisión del proveedor pago o de un operador. En la demo podés seguir.</p>}
+              <button type="button" onClick={() => setSelfie(true)} className="mt-2 font-semibold underline">Repetir la prueba</button>
+            </div>
+          )}
+        </section>
+        <button type="button" onClick={() => set({ modoSim: true })} className="mt-6 py-2 va-13 font-semibold underline text-slate-600">Usar la validación simulada (sin cámara)</button>
+      </div>
+
+      <div className="sticky bottom-0 bg-white border-t border-slate-200 px-5 pt-3 pb-5 mt-6" style={{ paddingBottom: "max(20px, env(safe-area-inset-bottom))" }}>
+        <Boton icono={Mail} disabled={!puede}
+          onClick={() => set((x) => ({ paso: 2, persona, previo: x.votaron[persona.dni] ? x.votaron[persona.dni].hash : null, f: { ...x.f, dni: persona.dni }, dudosas: (x.dudosas || 0) + (cara.resultado === "duda" ? 1 : 0) }))}>Preparar mi doble sobre</Boton>
+      </div>
+    </div>
+  );
+}
+
+function DobleSobre({ s, ir }) {
+  const p = s.persona;
+  return (
+    <div className="va-entra px-5 pt-5">
+      <Titulo>Tu voto viaja en doble sobre</Titulo>
+      <p className="mt-2 text-base text-slate-700">Como en una mesa con sobre y padrón firmado: el sistema sabe que votaste, pero no qué votaste.</p>
+
+      <div className="mt-5 rounded-2xl bg-slate-200 p-4 va-izq">
+        <h2 className="font-bold flex items-center gap-2"><Mail size={19} aria-hidden="true" />Sobre exterior: tu identidad</h2>
+        <dl className="mt-2 text-sm space-y-1 text-slate-700 va-num">
+          <div className="flex justify-between gap-3"><dt>DNI</dt><dd>{enmascarar(p.dni)}</dd></div>
+          <div className="flex justify-between gap-3"><dt>Distrito</dt><dd className="text-right">{p.dist}, {p.prov}</dd></div>
+        </dl>
+        <p className="mt-2 va-13 text-slate-600">Sirve para saber que ya votaste y para reemplazar tu voto si volvés a votar.</p>
+        <div className="mt-3 rounded-xl va-azul text-white p-4 va-der">
+          <h2 className="font-bold flex items-center gap-2"><Lock size={19} aria-hidden="true" />Sobre interior: tu voto</h2>
+          <p className="mt-2 text-sm" style={{ color: "#c5dcf0" }}>Se cifra en tu celular antes de salir. Nadie lo puede abrir durante la jornada.</p>
+        </div>
+      </div>
+
+      <ol className="mt-5 space-y-2 text-sm text-slate-700">
+        <li className="flex gap-2"><span className="font-bold va-azul-t w-5 shrink-0">1</span>Al cierre se descartan los sobres reemplazados, sin abrirlos.</li>
+        <li className="flex gap-2"><span className="font-bold va-azul-t w-5 shrink-0">2</span>Los sobres interiores se separan de las identidades y se mezclan.</li>
+        <li className="flex gap-2"><span className="font-bold va-azul-t w-5 shrink-0">3</span>Recién ahí {QUORUM} de {APODERADOS} apoderados juntan sus claves y se abren los votos.</li>
+      </ol>
+      {s.previo && <p className="mt-4 rounded-xl bg-amber-100 text-amber-950 px-3 py-3 text-sm flex gap-2"><Repeat size={18} className="shrink-0 mt-0.5" aria-hidden="true" />Ya votaste antes. Tu sobre anterior va a quedar marcado como reemplazado.</p>}
+      <div className="sticky bottom-0 bg-white pt-4 pb-5"><Boton icono={Vote} onClick={ir}>Ingresar a la Boleta Digital</Boton></div>
+    </div>
+  );
+}
+
+function Boleta({ s, set }) {
+  return (
+    <div className="va-entra">
+      <div className="px-5 pt-5">
+        {s.voto && (
+          <button type="button" onClick={() => set({ paso: 5, sel: null })} className="-mt-2 mb-1 py-2 text-sm font-semibold va-azul-t flex items-center gap-1 underline">
+            <ArrowLeft size={17} aria-hidden="true" />Conservar mi voto actual
+          </button>
+        )}
+        <Titulo>Boleta Única Digital</Titulo>
+        <p className="mt-1 text-sm text-slate-600">{s.persona.dist}, {s.persona.prov}.</p>
+        {(s.voto || s.previo) && (
+          <p className="mt-3 rounded-xl bg-amber-100 text-amber-950 px-3 py-3 text-sm flex gap-2"><Repeat size={18} className="shrink-0 mt-0.5" aria-hidden="true" />Este voto va a reemplazar al anterior. El último que emitas es el único que cuenta.</p>
+        )}
+        <div className="mt-4 space-y-3" role="radiogroup" aria-label="Elegí una opción">
+          {LISTAS.map((l) => {
+            const on = s.sel === l.id;
+            return (
+              <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => set({ sel: l.id })}
+                className="w-full text-left bg-white flex items-stretch overflow-hidden rounded-lg transition-shadow"
+                style={{ boxShadow: on ? `0 0 0 3px ${l.color}` : "0 0 0 1px #a9b5c0" }}>
+                <span className="ancha w-20 shrink-0 text-white flex flex-col items-center justify-center py-3" style={{ background: l.color }}>
+                  {l.num ? <><span className="text-sm">Lista</span><span className="text-3xl font-extrabold leading-none va-num">{l.num}</span></> : <span className="block w-9 h-11 bg-white rounded-sm opacity-90" />}
+                </span>
+                <span className="flex-1 px-3 py-3">
+                  <span className="block font-bold text-base leading-tight">{l.nombre}</span>
+                  {l.num ? (
+                    <span className="flex items-center gap-2 mt-2">
+                      <span className="flex shrink-0" aria-hidden="true">{[0, 1].map((i) => (
+                        <span key={i} className={"w-9 h-9 rounded-full bg-slate-200 border-2 border-white flex items-end justify-center overflow-hidden " + (i ? "-ml-3" : "")}><User size={28} className="text-slate-400" fill="currentColor" /></span>
+                      ))}</span>
+                      <span className="va-13 text-slate-600">Precandidatos a Presidente y Vice: a definir</span>
+                    </span>
+                  ) : <span className="block va-13 text-slate-600 mt-1">No elijo ninguna de las listas</span>}
+                </span>
+                <span className="flex items-center pr-3">
+                  <span className="w-7 h-7 border-2 rounded flex items-center justify-center" style={{ borderColor: on ? l.color : "#6b7a88" }}>
+                    {on && <Check size={22} strokeWidth={3.5} className="va-pop" color={l.color} aria-hidden="true" />}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="va-13 text-slate-600 mt-3">Listas ficticias, solo para la demostración.</p>
+      </div>
+      <div className="sticky bottom-0 bg-white border-t border-slate-200 px-5 pt-3 pb-5 mt-4">
+        <Boton icono={Lock} disabled={!s.sel} onClick={() => set({ paso: 4 })}>Confirmar y Emitir Voto</Boton>
+      </div>
+    </div>
+  );
+}
+function Emision({ emitir }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const t = [setTimeout(() => setN(1), 850), setTimeout(() => setN(2), 1700), setTimeout(emitir, 2700)];
+    return () => t.forEach(clearTimeout);
+  }, []);
+  const etapas = ["Cifrando tu voto (sobre interior)", "Firmándolo con tu identidad (sobre exterior)", "Guardándolo en la urna"];
+  return (
+    <div className="va-entra va-celeste min-h-full px-5 pt-8 pb-8 flex flex-col">
+      <Titulo className="text-center">Emitiendo tu voto</Titulo>
+      <Urna animada className="w-full max-w-xs mx-auto block mt-12" />
+      <ul className="mt-8 mx-auto space-y-3 text-base font-semibold va-azul-t" aria-live="polite">
+        {etapas.map((e, i) => (
+          <li key={e} className="flex items-center gap-3" style={{ opacity: i <= n ? 1 : 0.55 }}>
+            {i < n ? <CheckCircle2 size={22} aria-hidden="true" /> : <Loader2 size={22} className={i === n ? "animate-spin" : ""} aria-hidden="true" />}{e}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch (e) { /* sigue con el método alternativo */ }
+  try {
+    const t = document.createElement("textarea");
+    t.value = texto; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove(); return ok;
+  } catch (e) { return false; }
+}
+
+async function descargar(nombre, texto) {
+  if (window.claude && window.claude.use) {
+    const d = await window.claude.use("downloads");
+    if (!d) throw new Error("sin descargas");
+    await d.save({ filename: nombre, data: texto });
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([texto], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nombre; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Comprobante({ s, set, resto, finalizar }) {
+  const v = s.voto;
+  const [aviso, setAviso] = useState("");
+  const avisar = (t) => { setAviso(t); };
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(""), 4000); return () => clearTimeout(t); }, [aviso]);
+  const bajar = async () => {
+    const txt = [
+      "VOTO ABIERTO - COMPROBANTE DE DEMOSTRACIÓN", "Interna Abierta - Definición de Candidaturas", "",
+      "Código del sobre: " + v.hash, "Registro: #" + v.bloque, "Hora: " + v.hora, "Distrito: " + s.persona.dist + ", " + s.persona.prov, "",
+      "Este comprobante identifica tu sobre cerrado. No indica a quién votaste.", "Simulación sin validez electoral.",
+    ].join("\r\n");
+    try { await descargar(`Comprobante-${v.hash.slice(2, 8)}.txt`, txt); avisar("Comprobante listo"); }
+    catch (e) { avisar("No se descargó. Podés copiar el código."); }
+  };
+  return (
+    <div className="va-entra">
+      <div className="va-celeste px-5 pt-6 pb-5">
+        <CheckCircle2 size={48} color="#fff" fill="#0f7a43" className="va-pop" aria-hidden="true" />
+        <Titulo className="mt-2">¡Tu voto quedó guardado en la urna!</Titulo>
+        {s.anterior && <p className="mt-2 text-sm va-azul-t">Tu sobre anterior quedó marcado como reemplazado. Al cierre se descarta sin abrirse.</p>}
+        <div className="mt-4 bg-white px-4 pt-4 pb-3 rounded-t-lg">
+          <h2 className="text-sm font-semibold text-slate-600">Código de tu sobre</h2>
+          <p className="va-hash text-2xl font-bold va-azul-t mt-1">{corto(v.hash)}</p>
+          <p className="va-hash va-13 text-slate-600 mt-2">{v.hash}</p>
+          <p className="text-sm text-slate-700 mt-2 va-num">Registro #{v.bloque}, {v.hora} hs. El código no revela a quién votaste.</p>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <Secundario icono={Copy} onClick={async () => avisar((await copiar(v.hash)) ? "Código copiado" : "No se pudo copiar. Seleccioná el código a mano.")}>Copiar código</Secundario>
+            <Secundario icono={Download} onClick={bajar}>Descargar comprobante</Secundario>
+          </div>
+          <p className={"va-13 font-semibold text-emerald-800 " + (aviso ? "mt-2" : "")} role="status">{aviso}</p>
+        </div>
+        <div className="va-troquel" style={{ transform: "scaleY(-1)" }} />
+      </div>
+
+      <div className="px-5 pt-5">
+        <Secundario icono={Search} className="w-full min-h-12" onClick={() => set({ tab: "audit", q: v.hash, buscado: v.hash })}>Verificar mi sobre en Auditoría</Secundario>
+        <section className="mt-5 rounded-2xl bg-amber-50 border border-amber-300 p-4 text-amber-950">
+          <h2 className="font-bold text-lg flex items-center gap-2"><AlertTriangle size={21} aria-hidden="true" />¿Votaste bajo presión?</h2>
+          <p className="text-sm mt-2 va-num">Mientras la urna siga abierta (quedan {resto} hs), podés volver a votar, desde el celular o en un punto de votación asistida. Solo cuenta el último voto.</p>
+          <button type="button" disabled={s.cerrada} onClick={() => set((x) => ({ paso: 3, sel: null, previo: x.voto.hash }))}
+            className="mt-3 w-full rounded-xl bg-amber-300 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-600 px-3 py-3 text-base font-bold text-amber-950 transition-colors">
+            Cambiar mi voto
+          </button>
+          <p className="va-13 mt-2">En el sistema real, para cambiar el voto se vuelve a validar la identidad.</p>
+        </section>
+        {s.anterior && (
+          <div className="mt-4 text-sm text-slate-700">
+            <p>Sobre reemplazado: <span className="va-hash">{corto(s.anterior)}</span></p>
+            <button type="button" className="py-2 font-semibold underline va-azul-t" onClick={() => set({ tab: "audit", q: s.anterior, buscado: s.anterior })}>Comprobar en Auditoría que ya no cuenta</button>
+          </div>
+        )}
+        <Secundario icono={User} className="w-full min-h-12 mt-4 mb-6" onClick={finalizar}>Finalizar y simular otro ciudadano</Secundario>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Auditoría (fiscales)                                                */
+/* ------------------------------------------------------------------ */
+
+function Barra({ valor, max, color = "#1668b8", alto = "h-2" }) {
+  return <span className={"block mt-1 bg-slate-100 rounded-r " + alto}><span className="va-barra block h-full rounded-r" style={{ width: (max ? (valor / max) * 100 : 0) + "%", background: color }} /></span>;
+}
+
+function agrupar(padron, votaron) {
+  const prov = {};
+  padron.forEach((p) => {
+    const a = prov[p.prov] || (prov[p.prov] = { nombre: p.prov, hab: 0, vot: 0, dist: {} });
+    const d = a.dist[p.dist] || (a.dist[p.dist] = { nombre: p.dist, hab: 0, vot: 0 });
+    a.hab++; d.hab++;
+    if (votaron[p.dni]) { a.vot++; d.vot++; }
+  });
+  return Object.values(prov).sort((a, b) => b.hab - a.hab).map((a) => ({ ...a, dist: Object.values(a.dist).sort((x, y) => y.hab - x.hab) }));
+}
+
+function Participacion({ s, set }) {
+  const grupos = useMemo(() => agrupar(s.padron, s.votaron), [s.padron, s.votaron]);
+  const vot = Object.keys(s.votaron).length, hab = s.padron.length;
+  return (
+    <section className="px-5 pt-5">
+      <h2 className="font-bold text-lg">Participación por provincia y distrito</h2>
+      <p className="va-13 text-slate-600">Tocá una provincia para ver sus distritos.</p>
+      <ul className="mt-2">
+        {grupos.map((g) => {
+          const ab = s.abierta === g.nombre;
+          return (
+            <li key={g.nombre} className="border-b border-slate-100">
+              <button type="button" aria-expanded={ab} onClick={() => set({ abierta: ab ? "" : g.nombre })}
+                className={"w-full text-left py-2.5 px-2 -mx-2 rounded-lg hover:bg-slate-50 " + (ab ? "bg-sky-50" : "")} style={{ width: "calc(100% + 16px)" }}>
+                <span className="flex justify-between gap-2 text-sm">
+                  <span className="font-semibold flex items-center gap-1">{ab ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}{g.nombre}</span>
+                  <span className="va-num text-slate-700">{miles(g.vot)} de {miles(g.hab)} <b className="inline-block w-14 text-right">{pct(g.vot, g.hab)}</b></span>
+                </span>
+                <Barra valor={g.vot} max={g.hab} />
+              </button>
+              {ab && (
+                <ul className="pl-6 pb-2">
+                  {g.dist.map((d) => (
+                    <li key={d.nombre} className="py-1.5">
+                      <span className="flex justify-between gap-2 va-13"><span>{d.nombre}</span><span className="va-num text-slate-700">{miles(d.vot)} de {miles(d.hab)} <b className="inline-block w-14 text-right">{pct(d.vot, d.hab)}</b></span></span>
+                      <Barra valor={d.vot} max={d.hab} color="#5b97cf" alto="h-1.5" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 va-13 text-slate-600 va-num">Total: {miles(vot)} de {miles(hab)} personas del padrón ({pct(vot, hab)}).</p>
+    </section>
+  );
+}
+
+// Tarjeta de una alerta por red compartida, con la decisión de los fiscales
+function AlertaRed({ a, s, resolver, claro }) {
+  const bloqueada = s.escrutinio >= 3;
+  const n = s.urna.filter((u) => u.ip === a.ip && u.estado !== "reemplazado").length;
+  const tono = claro ? "bg-amber-50 border border-amber-300 text-amber-950" : "text-white";
+  return (
+    <li className={"rounded-xl px-3 py-3 text-sm " + tono} style={claro ? {} : { background: "#16497f" }}>
+      <p className="flex gap-2">
+        <AlertTriangle size={18} className="shrink-0 mt-0.5" color={claro ? "#a15c00" : "#f2c94c"} aria-hidden="true" />
+        <span><b className="va-num">{a.hora} hs.</b> {miles(a.n)} votos desde la IP {a.ip}. Revisar si es un lugar compartido (escuela, edificio, red móvil) o voto en serie.</span>
+      </p>
+      <p className="mt-2 ml-6 font-semibold va-num">
+        {a.estado === "pendiente" ? `${miles(n)} votos observados, a resolver antes de abrir la urna.` : a.estado === "validado" ? `Validados: los ${miles(n)} votos se cuentan.` : `Anulados: los ${miles(n)} votos se descartan sin abrirse.`}
+      </p>
+      {!bloqueada && (
+        <div className="mt-2 ml-6 grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={a.estado === "validado"} onClick={() => resolver(a.ip, "validado")}
+            className={"rounded-lg px-2 py-2.5 font-semibold border " + (a.estado === "validado" ? "bg-emerald-700 border-emerald-700 text-white" : claro ? "bg-white border-slate-300 text-emerald-900" : "bg-transparent border-sky-300 text-white")}>Validar votos</button>
+          <button type="button" aria-pressed={a.estado === "anulado"} onClick={() => resolver(a.ip, "anulado")}
+            className={"rounded-lg px-2 py-2.5 font-semibold border " + (a.estado === "anulado" ? "bg-red-700 border-red-700 text-white" : claro ? "bg-white border-slate-300 text-red-800" : "bg-transparent border-sky-300 text-white")}>Anular votos</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Escrutinio({ s, set, resolver }) {
+  const reemplazados = s.urna.filter((u) => u.estado === "reemplazado").length;
+  const anulados = s.urna.filter((u) => u.estado === "anulado").length;
+  const vigentes = s.urna.filter((u) => u.estado === "activo");
+  const pendientes = s.alertas.filter((a) => a.estado === "pendiente");
+  const etapa = s.escrutinio;
+  const [aportando, setAportando] = useState(-1);
+  useEffect(() => {
+    if (etapa === 1 && !pendientes.length) { const t = setTimeout(() => set({ escrutinio: 2 }), 900); return () => clearTimeout(t); }
+    if (etapa < 2 || etapa > 4) return;
+    const t = setTimeout(() => set((x) => ({ escrutinio: x.escrutinio + 1 })), 1100);
+    return () => clearTimeout(t);
+  }, [etapa, pendientes.length]);
+  useEffect(() => {
+    if (etapa === 5 && s.claves.length >= QUORUM) { const t = setTimeout(() => set({ escrutinio: 6 }), 600); return () => clearTimeout(t); }
+    if (etapa === 6) { const t = setTimeout(() => set({ escrutinio: 7 }), 1000); return () => clearTimeout(t); }
+  }, [etapa, s.claves.length]);
+  const aportar = (i) => {
+    setAportando(i);
+    setTimeout(() => { setAportando(-1); set((x) => (x.claves.includes(i) ? {} : { claves: [...x.claves, i] })); }, 700);
+  };
+
+  const descartes = [reemplazados && (reemplazados === 1 ? "1 sobre reemplazado" : `${miles(reemplazados)} sobres reemplazados`), anulados && (anulados === 1 ? "1 voto anulado por la Junta" : `${miles(anulados)} votos anulados por la Junta`)].filter(Boolean);
+  const pasos = [
+    [AlertTriangle, pendientes.length ? `La Junta resuelve los votos observados (faltan ${pendientes.length === 1 ? "1 alerta" : pendientes.length + " alertas"})` : "La Junta resolvió los votos observados"],
+    [Repeat, descartes.length ? `Se descartan ${descartes.join(" y ")}, sin abrirlos` : "No hay sobres para descartar"],
+    [Users, "Se separan los sobres interiores de las identidades"],
+    [Shuffle, "Se mezclan los votos y se publica la prueba de la mezcla"],
+    [KeyRound, `${QUORUM} de ${APODERADOS} apoderados aportan su clave`],
+    [Unlock, `Se abren y cuentan ${miles(vigentes.length)} votos`],
+  ];
+
+  if (!s.cerrada) {
+    return (
+      <section className="px-5 py-5 border-t border-slate-200">
+        <h2 className="font-bold text-lg flex items-center gap-2"><Lock size={20} aria-hidden="true" />Resultados</h2>
+        <p className="text-sm text-slate-700 mt-1">Se conocen al cierre. Hasta entonces los votos siguen cifrados y nadie los puede ver, ni siquiera quien administra el sistema.</p>
+        <Boton icono={Lock} className="mt-4" disabled={!s.urna.length} onClick={() => set({ cerrada: true, auto: false, escrutinio: 1, claves: [] })}>Cerrar la urna y hacer el escrutinio</Boton>
+        {!s.urna.length && <p className="va-13 text-slate-600 mt-2">Primero tiene que haber al menos un voto.</p>}
+      </section>
+    );
+  }
+
+  const fil = s.filtroRes;
+  const cuenta = { l2: 0, l14: 0, l27: 0, bl: 0 };
+  if (etapa >= 7) vigentes.forEach((u) => { if (!fil || u.prov === fil || u.prov + " / " + u.dist === fil) cuenta[u.lista]++; });
+  const total = LISTAS.reduce((a, l) => a + cuenta[l.id], 0);
+  const max = Math.max(...LISTAS.map((l) => cuenta[l.id]), 1);
+  const opciones = [];
+  agrupar(s.padron, {}).forEach((g) => { opciones.push(g.nombre); g.dist.forEach((d) => opciones.push(g.nombre + " / " + d.nombre)); });
+
+  return (
+    <section className="px-5 py-5 border-t border-slate-200">
+      <h2 className="font-bold text-lg flex items-center gap-2"><Unlock size={20} aria-hidden="true" />Escrutinio</h2>
+      <ol className="mt-3 space-y-2.5" aria-live="polite">
+        {pasos.map(([I, t], i) => {
+          const hecho = etapa > i + 1 || etapa >= 7, actual = !hecho && etapa === i + 1;
+          return (
+            <li key={t} className="flex items-start gap-3 text-sm" style={{ opacity: hecho || actual ? 1 : 0.5 }}>
+              {hecho ? <CheckCircle2 size={20} className="shrink-0 text-emerald-700" aria-hidden="true" /> : actual ? <Loader2 size={20} className="shrink-0 animate-spin" aria-hidden="true" /> : <I size={20} className="shrink-0" aria-hidden="true" />}
+              <span>{t}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {etapa === 1 && pendientes.length > 0 && (
+        <div className="mt-4">
+          <p className="text-sm text-slate-700">Antes de separar los sobres de las identidades, los fiscales y la Junta deciden qué hacer con cada alerta. Después ya no se puede saber de quién es cada voto.</p>
+          <ul className="mt-3 space-y-2">{pendientes.map((a) => <AlertaRed key={a.ip} a={a} s={s} resolver={resolver} claro />)}</ul>
+        </div>
+      )}
+      {etapa === 5 && (
+        <div className="mt-4">
+          <p className="text-sm font-semibold va-num">{s.claves.length} de {QUORUM} claves necesarias</p>
+          <p className="va-13 text-slate-600">Cada apoderado conecta su llave y pone su contraseña. Con menos de {QUORUM} la urna no se puede abrir.</p>
+          <ul className="mt-3 space-y-2">
+            {NOMBRES_APOD.map((n, i) => {
+              const ok = s.claves.includes(i);
+              return (
+                <li key={n} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (ok ? "border-emerald-300 bg-emerald-50" : "border-slate-200")}>
+                  <KeyRound size={20} className={"shrink-0 " + (ok ? "text-emerald-700" : "text-slate-500")} aria-hidden="true" />
+                  <span className="flex-1 text-sm"><b>Apoderado {n}</b>{ok && <span className="block va-13 text-emerald-800">Clave aportada, prueba verificada</span>}</span>
+                  {!ok && (
+                    <button type="button" disabled={aportando >= 0} onClick={() => aportar(i)}
+                      className="va-btn rounded-lg px-3 py-2 text-sm font-semibold flex items-center gap-1.5 min-h-11">
+                      {aportando === i ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}{aportando === i ? "Verificando" : "Aportar clave"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {etapa >= 7 && (
+        <div className="va-entra mt-5">
+          <label htmlFor="filtroRes" className="text-sm font-semibold flex items-center gap-1.5"><MapPin size={17} aria-hidden="true" />Ver resultados de</label>
+          <select id="filtroRes" value={fil} onChange={(e) => set({ filtroRes: e.target.value })} className="mt-1 w-full h-12 rounded-xl border border-slate-400 bg-white px-3 text-base">
+            <option value="">Todo el país</option>
+            {opciones.map((o) => <option key={o}>{o}</option>)}
+          </select>
+          <p className="mt-4 ancha text-4xl font-extrabold va-num va-azul-t leading-none">{miles(total)}</p>
+          <p className="text-sm text-slate-600 mt-1">votos válidos contados</p>
+          <ul className="mt-4 space-y-4">
+            {LISTAS.map((l) => (
+              <li key={l.id}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-semibold">{l.num ? `Lista ${l.num} - ` : ""}{l.nombre}</span>
+                  <span className="font-bold va-num">{pct(cuenta[l.id], total)}</span>
+                </div>
+                <div className="mt-1 h-4 bg-slate-100 rounded-r"><div className="va-barra h-full rounded-r" style={{ width: (cuenta[l.id] / max) * 100 + "%", background: l.color }} /></div>
+                <p className="va-13 text-slate-600 mt-1 va-num">{miles(cuenta[l.id])} votos</p>
+              </li>
+            ))}
+          </ul>
+          <Secundario icono={RotateCcw} className="mt-5 w-full min-h-12" onClick={() => set({ cerrada: false, escrutinio: 0, claves: [] })}>Reabrir la urna (solo para la demo)</Secundario>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Padron({ s, set, cargar, usarPrueba }) {
+  const [hash, setHash] = useState("");
+  const [estado, setEstado] = useState("");
+  const input = useRef(null);
+  const okRef = useRef(null);
+  const propio = s.fuente.indexOf("Padrón de prueba") !== 0;
+  const resumen = useMemo(() => {
+    const pr = new Set(), di = new Set();
+    s.padron.forEach((p) => { pr.add(p.prov); di.add(p.prov + "|" + p.dist); });
+    return { prov: pr.size, dist: di.size, unaProv: [...pr][0] || "" };
+  }, [s.padron]);
+  useEffect(() => { if (propio && s.recienCargado && okRef.current) { okRef.current.scrollIntoView({ block: "center", behavior: "smooth" }); set({ recienCargado: false }); } }, [s.recienCargado]);
+  useEffect(() => { let vivo = true; huella(s.padron).then((h) => vivo && setHash(h)); return () => { vivo = false; }; }, [s.padron]);
+  const elegido = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setEstado("Leyendo " + file.name + "... Un padrón grande puede tardar unos segundos.");
+    await new Promise((r) => setTimeout(r, 50));
+    try {
+      const { filas, extra } = await leerArchivo(file);
+      const { padron, avisos } = armarPadron(filas, extra);
+      if (!padron.length) { setEstado(avisos.join(" ") || "No encontré personas en el archivo."); return; }
+      cargar(padron, `${file.name} (${miles(padron.length)} personas)`, avisos);
+      setEstado("");
+    } catch (err) { setEstado("No pude leer el archivo. Probá guardarlo como CSV. " + (err.message || "")); }
+  };
+  return (
+    <section className="px-5 py-5 border-t border-slate-200">
+      <h2 className="font-bold text-lg flex items-center gap-2"><Users size={20} aria-hidden="true" />Padrón definitivo</h2>
+      {propio && (
+        <div ref={okRef} className="va-pop mt-3 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-950 p-4 flex gap-3" role="status">
+          <CheckCircle2 size={32} className="shrink-0 text-emerald-700" fill="#fff" aria-hidden="true" />
+          <div>
+            <p className="font-bold text-base">Padrón cargado correctamente</p>
+            <p className="text-sm mt-1 va-num">{miles(s.padron.length)} personas habilitadas en {miles(resumen.dist)} {resumen.dist === 1 ? "distrito" : "distritos"}{resumen.prov > 1 ? ` de ${resumen.prov} provincias` : ` de ${resumen.unaProv}`}. Ya pueden votar.</p>
+          </div>
+        </div>
+      )}
+      <p className="text-sm mt-3"><b className="va-num">{miles(s.padron.length)}</b> personas habilitadas. Fuente: {s.fuente}.</p>
+      {hash && <p className="va-13 text-slate-600 mt-1">Huella publicada del padrón: <span className="va-hash">{corto(hash)}</span>. Si alguien agrega o quita una persona, la huella cambia.</p>}
+      {s.avisosPadron.length > 0 && <ul className="mt-2 va-13 text-amber-950 bg-amber-50 rounded-lg px-3 py-2 list-disc pl-6">{s.avisosPadron.map((a) => <li key={a}>{a}</li>)}</ul>}
+      <input ref={input} type="file" accept=".csv,.txt,.xlsx,.xls,.ods" className="hidden" onChange={elegido} aria-label="Archivo de padrón" />
+      <div className="grid grid-cols-1 gap-2 mt-3">
+        <Secundario icono={FileUp} className="min-h-12" onClick={() => input.current && input.current.click()}>Cargar padrón (Excel o CSV)</Secundario>
+        {propio && <Secundario icono={RotateCcw} className="min-h-12" onClick={usarPrueba}>Volver al padrón de prueba</Secundario>}
+      </div>
+      {estado && <p className="va-13 mt-2" role="status">{estado}</p>}
+      <p className="va-13 text-slate-600 mt-2">Columnas: DNI, nombre y apellido, provincia y distrito o municipio. Afiliación es opcional. Cargar un padrón reinicia la votación. El archivo se lee en este dispositivo y no se envía a ningún servidor.</p>
+    </section>
+  );
+}
+
+function Auditoria({ s, set, reiniciar, visible, cargar, usarPrueba, resolver }) {
+  const refVer = useRef(null);
+  useEffect(() => { if (visible && s.buscado && refVer.current) refVer.current.scrollIntoView({ block: "center" }); }, [visible]);
+  const vot = Object.keys(s.votaron).length, hab = s.padron.length;
+  const reemplazados = s.urna.filter((u) => u.estado === "reemplazado").length;
+  const q = s.buscado.trim().toLowerCase();
+  const rec = q && s.urna.find((r) => r.hash === q || corto(r.hash) === q);
+
+  return (
+    <div>
+      <div className="va-celeste px-5 pt-5 pb-5">
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-2xl leading-tight font-bold va-azul-t">Auditoría</h1>
+          <span className={"shrink-0 rounded-full bg-white px-3 py-1 text-sm font-semibold flex items-center gap-1.5 " + (s.cerrada ? "text-slate-700" : "text-emerald-800")}><i className={"w-2 h-2 rounded-full " + (s.cerrada ? "bg-slate-500" : "bg-emerald-600")} />{s.cerrada ? "Urna cerrada" : "Urna abierta"}</span>
+        </div>
+        <div className="mt-4 va-azul-t">
+          <p className="ancha text-5xl font-extrabold va-num leading-none">{miles(vot)}</p>
+          <p className="text-base mt-1 va-num">personas votaron, de {miles(hab)} en el padrón ({pct(vot, hab)})</p>
+          <span className="block mt-3 h-3 bg-white rounded-r"><span className="va-barra block h-full rounded-r va-azul" style={{ width: (hab ? (vot / hab) * 100 : 0) + "%" }} /></span>
+        </div>
+        <label className="mt-4 flex items-center justify-between gap-3 py-2 text-sm font-semibold cursor-pointer va-azul-t">
+          <span>Simular que vota más gente del padrón</span>
+          <input type="checkbox" role="switch" disabled={s.cerrada} checked={s.auto} onChange={(e) => set({ auto: e.target.checked })} className="w-6 h-6" style={{ accentColor: "#0f4c8a" }} />
+        </label>
+      </div>
+
+      <Participacion s={s} set={set} />
+      <Escrutinio s={s} set={set} resolver={resolver} />
+
+      <section className="va-azul text-white px-5 py-5">
+        <h2 className="font-bold text-lg flex items-center gap-2"><ShieldCheck size={21} aria-hidden="true" />Alertas para fiscales</h2>
+        <dl className="mt-2">
+          {[[Router, "Alertas por red compartida", miles(s.alertas.length)], [AlertTriangle, "Alertas sin resolver", miles(s.alertas.filter((a) => a.estado === "pendiente").length)], [Repeat, "Sobres reemplazados (se descartan al cierre)", miles(reemplazados)], [ScanFace, "Validaciones dudosas derivadas a revisión", miles(s.dudosas || 0)]].map(([I, t, v], i) => (
+            <div key={t} className="flex items-center gap-3 py-3" style={{ borderTop: i ? "1px solid #2f5c8d" : 0 }}>
+              <I size={22} className="shrink-0" color="#9fcaf0" aria-hidden="true" />
+              <dt className="flex-1 text-sm">{t}</dt><dd key={v} className="va-pop ancha text-2xl font-bold va-num">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {s.alertas.length > 0 && <ul className="mt-2 space-y-2">{s.alertas.map((a) => <AlertaRed key={a.ip} a={a} s={s} resolver={resolver} />)}</ul>}
+        <p className="mt-3 va-13" style={{ color: "#c5dcf0" }}>Las alertas no bloquean a nadie. Los votos de esa red quedan observados y se resuelven antes de abrir la urna: si se anulan, se descartan sin abrirse.</p>
+      </section>
+
+      <section ref={refVer} className="px-5 py-5">
+        <h2 className="font-bold text-lg">Verificador de comprobante</h2>
+        <p className="text-sm text-slate-600 mt-1">Pegá el código de sobre que recibiste al votar.</p>
+        <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); set({ buscado: s.q }); }}>
+          <input id="hash" aria-label="Código de sobre" placeholder="0x..." autoComplete="off" autoCapitalize="off" spellCheck="false" value={s.q} onChange={(e) => set({ q: e.target.value, buscado: "" })}
+            className="va-hash flex-1 min-w-0 h-12 rounded-xl border border-slate-400 px-3 text-base" />
+          <button type="submit" disabled={!s.q.trim()} className="va-btn rounded-xl px-4 font-semibold flex items-center gap-2"><Search size={18} aria-hidden="true" />Verificar</button>
+        </form>
+        <div aria-live="polite">
+          {q && (rec ? rec.estado === "activo" ? (
+            <p className="va-pop mt-3 rounded-xl bg-emerald-100 text-emerald-950 p-4 font-semibold flex gap-3"><CheckCircle2 size={24} className="shrink-0 text-emerald-800" aria-hidden="true" />Sobre en la urna, registro #{rec.bloque}. Su contenido sigue secreto.</p>
+          ) : rec.estado === "anulado" ? (
+            <p className="va-pop mt-3 rounded-xl bg-red-100 text-red-950 p-4 font-semibold flex gap-3"><AlertTriangle size={24} className="shrink-0" aria-hidden="true" />Este sobre fue anulado por la Junta al revisar una alerta por red compartida. Se descarta sin abrirse.</p>
+          ) : rec.estado === "activo" && s.alertas.some((a) => a.ip === rec.ip && a.estado === "pendiente") ? (
+            <p className="va-pop mt-3 rounded-xl bg-amber-100 text-amber-950 p-4 font-semibold flex gap-3"><AlertTriangle size={24} className="shrink-0" aria-hidden="true" />Sobre en la urna, observado: salió de una red con alerta y los fiscales todavía lo tienen que resolver.</p>
+          ) : (
+            <p className="va-pop mt-3 rounded-xl bg-amber-100 text-amber-950 p-4 font-semibold flex gap-3"><Repeat size={24} className="shrink-0" aria-hidden="true" />Este sobre fue reemplazado por un voto posterior de la misma persona. Se descarta al cierre sin abrirse.</p>
+          ) : (
+            <p className="va-pop mt-3 rounded-xl bg-slate-200 p-4 font-semibold flex gap-3"><AlertTriangle size={24} className="shrink-0" aria-hidden="true" />No hay ningún sobre con ese código. Revisá que esté completo.</p>
+          ))}
+        </div>
+        {s.urna.length > 0 && <>
+          <p className="text-sm font-semibold mt-4">Probar con un comprobante</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            {s.urna.slice(0, 4).map((r) => (
+              <button key={r.hash} type="button" onClick={() => set({ q: r.hash, buscado: r.hash })} className="va-hash va-13 rounded-lg bg-slate-100 hover:bg-slate-200 px-3 py-3">{corto(r.hash)}</button>
+            ))}
+          </div>
+        </>}
+      </section>
+
+      <Padron s={s} set={set} cargar={cargar} usarPrueba={usarPrueba} />
+
+      <section className="px-5 pb-6">
+        <p className="va-13 text-slate-600">Listas y votos simulados, sin validez electoral.</p>
+        <Secundario icono={RotateCcw} className="mt-3 w-full min-h-12" onClick={reiniciar}>Reiniciar la votación</Secundario>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Aplicación                                                          */
+/* ------------------------------------------------------------------ */
+
+// Registra un voto en doble sobre: el exterior (votaron) y el interior (urna)
+function registrar(x, persona, lista, h, ip) {
+  const prev = x.votaron[persona.dni];
+  const hash = nuevoHash();
+  return {
+    hash,
+    votaron: { ...x.votaron, [persona.dni]: { hash, hora: h } },
+    urna: [{ hash, lista, estado: "activo", bloque: x.bloque, prov: persona.prov, dist: persona.dist, ip },
+      ...(prev ? x.urna.map((u) => (u.hash === prev.hash ? { ...u, estado: "reemplazado" } : u)) : x.urna)],
+    bloque: x.bloque + 1,
+    prev: prev ? prev.hash : null,
+  };
+}
+
+// Crea o actualiza la alerta de una red; un voto nuevo la vuelve a dejar pendiente
+function alertar(alertas, ip, n, h) {
+  const a = alertas.find((z) => z.ip === ip);
+  return a ? alertas.map((z) => (z.ip === ip ? { ...z, n, estado: "pendiente" } : z)) : [{ ip, n, hora: h, estado: "pendiente" }, ...alertas];
+}
+
+export default function App({ inicial }) {
+  const [s, setS] = useState(() => { const base = estadoInicial(); return inicial && inicial.votaron && Array.isArray(inicial.claves) && inicial.fuente === base.fuente ? { ...inicial, padron: base.padron } : base; });
+  const set = (p) => setS((x) => ({ ...x, ...(typeof p === "function" ? p(x) : p) }));
+  const setF = (p) => setS((x) => ({ ...x, f: { ...x.f, ...p } }));
+  const [ahora, setAhora] = useState(Date.now());
+  const scrollVoto = useRef(null);
+  const vivo = useRef(s);
+  vivo.current = s;
+
+  useEffect(() => {
+    if (window.claude && window.claude.hot) window.claude.hot.snapshot(() => { const { padron, ...resto } = vivo.current; return resto; });
+    const t = setInterval(() => setAhora(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => { if (scrollVoto.current) scrollVoto.current.scrollTop = 0; }, [s.paso]);
+
+  // Otras personas del padrón que van votando (opcional, desde Auditoría)
+  useEffect(() => {
+    if (!s.auto) return;
+    const t = setInterval(() => {
+      set((x) => {
+        const libres = x.padron.filter((p) => !x.votaron[p.dni]);
+        if (!libres.length) return { auto: false };
+        const p = libres[azar(0, libres.length - 1)];
+        const r = registrar(x, p, listaAzar(p.prov), hora(), "181." + azar(20, 98) + ".xxx.xx");
+        return { votaron: r.votaron, urna: r.urna, bloque: r.bloque };
+      });
+    }, 1200);
+    return () => clearInterval(t);
+  }, [s.auto]);
+
+  const emitir = () => {
+    const h = hora();
+    set((x) => {
+      const r = registrar(x, x.persona, x.sel, h, x.ip);
+      const usados = x.ipUsados + 1;
+      const alertas = usados > LIMITE_IP ? alertar(x.alertas, x.ip, usados, h) : x.alertas;
+      return {
+        votaron: r.votaron, urna: r.urna, bloque: r.bloque, ipUsados: usados, alertas,
+        anterior: r.prev, previo: null,
+        voto: { lista: x.sel, hash: r.hash, bloque: x.bloque, hora: h },
+        sel: null, paso: 5,
+      };
+    });
+  };
+
+  // 20 votos de otras personas del padrón desde la misma conexión: genera una alerta, no un bloqueo
+  const simularRed = () => set((x) => {
+    let y = x;
+    const libres = [], usados = new Set();
+    for (let k = 0; k < 2000 && libres.length < 20; k++) {
+      const p = x.padron[azar(0, x.padron.length - 1)];
+      if (!x.votaron[p.dni] && p.dni !== x.f.dni && !usados.has(p.dni)) { usados.add(p.dni); libres.push(p); }
+    }
+    libres.forEach((p) => { const r = registrar(y, p, listaAzar(p.prov), hora(), x.ip); y = { ...y, votaron: r.votaron, urna: r.urna, bloque: r.bloque }; });
+    const n = x.ipUsados + libres.length;
+    return { votaron: y.votaron, urna: y.urna, bloque: y.bloque, ipUsados: n, alertas: alertar(x.alertas, x.ip, n, hora()) };
+  });
+
+  const resolver = (ip, estado) => set((x) => ({
+    alertas: x.alertas.map((a) => (a.ip === ip ? { ...a, estado } : a)),
+    urna: x.urna.map((u) => (u.ip !== ip ? u : estado === "anulado" && u.estado === "activo" ? { ...u, estado: "anulado" } : estado === "validado" && u.estado === "anulado" ? { ...u, estado: "activo" } : u)),
+  }));
+  const comenzar = () => set({ paso: 1 });
+  const finalizar = () => set({ paso: 0, f: FORM_VACIO, sel: null, voto: null, anterior: null, previo: null, persona: null });
+  const votacionNueva = (x) => ({
+    ...estadoInicial(), padron: x.padron, fuente: x.fuente, avisosPadron: x.avisosPadron, tab: x.tab, cierre: x.cierre,
+  });
+  const reiniciar = () => set((x) => votacionNueva(x));
+  const cargar = (padron, fuente, avisos) => {
+    const ok = guardarPadron({ padron, fuente });
+    const av = ok ? avisos : [...avisos, "El padrón es muy grande para quedar guardado en este navegador: si recargás la página, hay que volver a cargarlo."];
+    set((x) => ({ ...votacionNueva(x), padron, fuente, avisosPadron: av, tab: "audit", recienCargado: true }));
+  };
+  const usarPrueba = () => {
+    guardarPadron(null);
+    set((x) => ({ ...votacionNueva(x), padron: PADRON_PRUEBA, fuente: "Padrón de prueba (400 personas ficticias)", avisosPadron: [] }));
+  };
+
+  const min = Math.max(0, Math.ceil((s.cierre - ahora) / 60000));
+  const resto = String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
+  const voto = s.tab === "voto";
+
+  return (
+    <div className="va va-celeste va-alto overflow-hidden flex items-center justify-center gap-12">
+      <style>{CSS}</style>
+
+      <aside className="va-lado va-azul-t">
+        <p className="ancha text-4xl font-extrabold leading-none">Voto Abierto</p>
+        <p className="mt-3 text-lg leading-snug">Prototipo de interna abierta con padrón cerrado, voto en doble sobre y resultados al cierre.</p>
+        <p className="mt-4 text-sm">Listas y votos simulados. Sin validez electoral.</p>
+        <button type="button" onClick={reiniciar} className="mt-5 py-2 text-base font-semibold underline flex items-center gap-2"><RotateCcw size={18} aria-hidden="true" />Reiniciar la votación</button>
+      </aside>
+
+      <div className="va-marco shrink-0">
+        <div className="va-pantalla relative w-full h-full bg-white overflow-hidden flex flex-col">
+          <header className="va-azul text-white shrink-0 va-seguro">
+            <div className="hidden sm:flex items-center justify-between px-7 pt-3 text-sm font-semibold va-num" aria-hidden="true">
+              <span>{new Date(ahora).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+              <span className="rounded-full bg-black" style={{ width: 92, height: 24 }} />
+              <span className="flex gap-1.5"><Signal size={16} /><Wifi size={16} /><BatteryFull size={18} /></span>
+            </div>
+            <div className="flex items-center gap-3 px-4 pt-3 pb-2">
+              <Logo />
+              <div className="flex-1 min-w-0"><p className="ancha font-bold text-lg leading-tight">Voto Abierto</p><p className="va-13" style={{ color: "#c5dcf0" }}>Interna PJ y frente</p></div>
+              <span className="rounded-md bg-amber-300 text-amber-950 px-2 py-1 va-13 font-bold">Demo</span>
+            </div>
+            <nav className="flex px-2" role="tablist" aria-label="Secciones">
+              {[["voto", "Modo Votante", Vote], ["audit", "Auditoría (Fiscales)", BarChart3]].map(([id, t, I]) => (
+                <button key={id} id={"tab-" + id} type="button" role="tab" aria-selected={s.tab === id} onClick={() => set({ tab: id })}
+                  className="px-3 text-sm font-semibold flex items-center justify-center gap-2 rounded-t-xl leading-tight text-left"
+                  style={{ minHeight: 48, flex: "1 1 50%", background: s.tab === id ? "#fff" : "transparent", color: s.tab === id ? "#0d3a6b" : "#fff" }}>
+                  <I size={18} className="shrink-0" aria-hidden="true" />{t}
+                </button>
+              ))}
+            </nav>
+          </header>
+
+          <main ref={scrollVoto} className={"flex-1 min-h-0 overflow-y-auto flex-col " + (voto ? "flex" : "hidden")}>
+            <div className="flex gap-1 px-5 py-2.5 bg-white sticky top-0 z-10 items-center" role="img" aria-label={`Paso ${s.paso + 1} de 6: ${PASOS[s.paso]}`}>
+              {PASOS.map((p, i) => <i key={p} className="flex-1 h-1.5 rounded-full" style={{ background: i <= s.paso ? "#1668b8" : "#d5dee6" }} />)}
+              <span className="va-13 text-slate-600 pl-2 va-num">Paso {s.paso + 1} de 6</span>
+            </div>
+            <div className="flex-1">
+              {(s.paso === 0 || (s.cerrada && s.paso !== 5)) && <Bienvenida s={s} ir={comenzar} />}
+              {!s.cerrada && s.paso === 1 && <Identidad s={s} set={set} setF={setF} simularRed={simularRed} />}
+              {!s.cerrada && s.paso === 2 && <DobleSobre s={s} ir={() => set({ paso: 3 })} />}
+              {!s.cerrada && s.paso === 3 && <Boleta s={s} set={set} />}
+              {!s.cerrada && s.paso === 4 && <Emision emitir={emitir} />}
+              {s.paso === 5 && <Comprobante s={s} set={set} resto={resto} finalizar={finalizar} />}
+            </div>
+          </main>
+          <main className={"flex-1 min-h-0 overflow-y-auto " + (voto ? "hidden" : "block")}>
+            <Auditoria s={s} set={set} reiniciar={reiniciar} visible={!voto} cargar={cargar} usarPrueba={usarPrueba} resolver={resolver} />
+          </main>
+        </div>
+      </div>
+
+      <aside className="va-lado va-azul-t">
+        <p className="font-bold text-lg">Recorrido del votante</p>
+        <ol className="mt-3 space-y-1">
+          {PASOS.map((p, i) => (
+            <li key={p} className={"flex items-center gap-3 rounded-lg px-3 py-2 " + (i === s.paso ? "va-azul text-white font-bold" : "")}>
+              <span className="w-6 text-center va-num font-bold">{i < s.paso ? <Check size={19} strokeWidth={3} aria-label="Completado" /> : i + 1}</span>{p}
+            </li>
+          ))}
+        </ol>
+      </aside>
+    </div>
+  );
+}
