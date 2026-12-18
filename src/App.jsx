@@ -203,7 +203,7 @@ function listaAzar(prov) {
 function estadoInicial() {
   const g = padronGuardado();
   return {
-    tab: "voto", paso: 0,
+    tab: "voto", sub: "padron", paso: 0,
     padron: g ? g.padron : PADRON_PRUEBA,
     fuente: g ? g.fuente : "Padrón de prueba (400 personas ficticias)",
     avisosPadron: [],
@@ -395,7 +395,7 @@ function Bienvenida({ s, ir }) {
       </ul>
       <div className="sticky bottom-0 bg-white px-5 pt-3 pb-5 mt-3">
         {s.cerrada
-          ? <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm font-semibold flex gap-2" role="status"><Lock size={18} className="shrink-0" aria-hidden="true" />La urna ya cerró. Mirá el escrutinio en Auditoría.</p>
+          ? <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm font-semibold flex gap-2" role="status"><Lock size={18} className="shrink-0" aria-hidden="true" />La urna ya cerró. Mirá el escrutinio en la pestaña Resultados.</p>
           : <Boton icono={Vote} onClick={ir}>Comenzar a votar</Boton>}
       </div>
     </div>
@@ -804,15 +804,56 @@ async function caraMasGrande(c, conFoto) {
   const todas = await f.detectAllFaces(c, new f.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks().withFaceDescriptors();
   if (!todas.length) return null;
   const x = todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0], box = x.detection.box;
-  let foto = null;
-  if (conFoto) {
-    const m = 0.45, x0 = Math.max(0, box.x - box.width * m), y0 = Math.max(0, box.y - box.height * m);
-    const w = Math.min(c.width - x0, box.width * (1 + 2 * m)), h = Math.min(c.height - y0, box.height * (1 + 2 * m));
-    const r = document.createElement("canvas"); r.width = 200; r.height = Math.round(200 * h / w);
-    const g = r.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, x0, y0, w, h, 0, 0, r.width, r.height);
-    foto = r.toDataURL("image/jpeg", 0.85);
+  return { descriptor: x.descriptor, ancho: box.width / c.width, foto: conFoto ? recorteCara(c, box) : null };
+}
+function recorteCara(c, box) {
+  const m = 0.45, x0 = Math.max(0, box.x - box.width * m), y0 = Math.max(0, box.y - box.height * m);
+  const w = Math.min(c.width - x0, box.width * (1 + 2 * m)), h = Math.min(c.height - y0, box.height * (1 + 2 * m));
+  const r = document.createElement("canvas"); r.width = 200; r.height = Math.round(200 * h / w);
+  const g = r.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, x0, y0, w, h, 0, 0, r.width, r.height);
+  return r.toDataURL("image/jpeg", 0.85);
+}
+
+// Busca el número del DNI impreso en el frente (OCR) y devuelve dónde está
+async function numeroEnImagen(c, dni) {
+  const w = await cargarOCR();
+  await w.setParameters({ tessedit_char_whitelist: "0123456789.", tessedit_pageseg_mode: "11" });
+  try {
+    const r = await w.recognize(c);
+    const ws = (r.data.words || []).filter((x) => /\d/.test(x.text));
+    const fin = dni.slice(-6);
+    for (let i = 0; i < ws.length; i++) {
+      let t = "", b = null;
+      for (let j = i; j < Math.min(i + 3, ws.length); j++) {
+        const q = ws[j].bbox;
+        if (b) { const alto = b.y1 - b.y0; if (Math.abs((q.y0 + q.y1) / 2 - (b.y0 + b.y1) / 2) > alto * 0.6 || q.x0 - b.x1 > alto * 2 || q.x0 < b.x0) break; }
+        t += ws[j].text.replace(/\D/g, "");
+        b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : { ...q };
+        if (t.length >= 6 && (t.includes(fin) || dni.endsWith(t))) return b;
+      }
+    }
+    return null;
+  } finally {
+    await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<", tessedit_pageseg_mode: "6" });
   }
-  return { descriptor: x.descriptor, ancho: box.width / c.width, foto };
+}
+
+// Toma solo la foto impresa en el DNI: la cara tiene que estar al lado del número del documento
+// y tener el tamaño de una foto de carnet. Una cara real detrás del DNI queda descartada.
+async function caraDelDocumento(c, dni, conFoto) {
+  const f = await cargarFaceApi();
+  const todas = await f.detectAllFaces(c, new f.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks().withFaceDescriptors();
+  if (!todas.length) return { motivo: "sincara" };
+  const nb = await numeroEnImagen(c, dni);
+  if (!nb) return { motivo: "sinnumero", caras: todas.length };
+  const h = Math.max(8, nb.y1 - nb.y0), ncx = (nb.x0 + nb.x1) / 2, ncy = (nb.y0 + nb.y1) / 2;
+  const validas = todas.filter((x) => {
+    const b = x.detection.box, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    return b.height >= 3 * h && b.height <= 14 * h && cx < nb.x0 && Math.hypot(cx - ncx, cy - ncy) < 16 * h;
+  });
+  if (!validas.length) return { motivo: "carareal" };
+  const x = validas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
+  return { descriptor: x.descriptor, ancho: x.detection.box.width / c.width, foto: conFoto ? recorteCara(c, x.detection.box) : null };
 }
 
 function MarcoDNI({ etapa, buscando }) {
@@ -875,18 +916,21 @@ function EscanerDNI({ listo, cancelar }) {
               const d = await datosDeImagen(c, ocr);
               if (d && vivo) {
                 datos.current = d;
-                if (d.tipo === "pdf417") { const f = await caraMasGrande(c, true); if (f && f.ancho > 0.05) terminar([f]); else pasarACara(); }
+                if (d.tipo === "pdf417") { const f = await caraDelDocumento(c, d.dni, true); if (f.descriptor) terminar([f]); else pasarACara(); }
                 else pasarACara();
               }
             } else {
-              const f = await caraMasGrande(achicar(v, 1920), !caras.current.some((x) => x.foto));
+              const f = await caraDelDocumento(achicar(v, 1600), datos.current.dni, !caras.current.some((x) => x.foto));
               if (!vivo) return;
-              if (f && f.ancho > 0.07) {
+              if (f.descriptor) {
                 caras.current.push(f);
-                setMsj("Foto encontrada. Quedate quieto un segundo...");
+                setMsj("Foto del DNI encontrada. Quedate quieto un segundo...");
                 if (caras.current.length >= 2) terminar(caras.current);
-              } else if (f) setMsj("Acercá un poco más el DNI a la cámara.");
-              else setMsj("");
+              } else setMsj({
+                sincara: "",
+                sinnumero: f.caras ? "Que se vea entero el frente del DNI, con el número." : "",
+                carareal: "Tomo solo la foto impresa del DNI. Que tu cara no aparezca en la cámara.",
+              }[f.motivo] || "");
             }
           } catch (e) { /* sigue intentando */ }
           ocupado.current = false;
@@ -904,17 +948,20 @@ function EscanerDNI({ listo, cancelar }) {
     e.target.value = "";
     if (!files.length) return;
     setArchivoErr(""); setMsj("Leyendo las fotos...");
-    let mejorCara = null;
+    let mejorCara = null; const fotosC = [];
     try {
       for (const file of files) {
         const bmp = await createImageBitmap(file);
         const c = achicar(bmp, 2000);
         if (!datos.current) { const d = await datosDeImagen(c, true); if (d) datos.current = d; }
-        const f = await caraMasGrande(c, true);
-        if (f && (!mejorCara || f.ancho > mejorCara.ancho)) mejorCara = f;
+        fotosC.push(c);
       }
       if (!datos.current) { setArchivoErr("No pude leer el número en esas fotos. Subí una foto nítida del dorso, donde están las líneas con <<<."); setMsj(""); return; }
-      if (mejorCara && mejorCara.ancho > 0.08) terminar([mejorCara]);
+      for (const c of fotosC) {
+        const f = await caraDelDocumento(c, datos.current.dni, true);
+        if (f.descriptor && (!mejorCara || f.ancho > mejorCara.ancho)) mejorCara = f;
+      }
+      if (mejorCara) terminar([mejorCara]);
       else { pasarACara(); setArchivoErr("Ya tengo tu número. Falta una foto del frente del DNI, con tu cara."); }
     } catch (err) { setArchivoErr("No pude leer esas fotos."); setMsj(""); }
   };
@@ -1344,7 +1391,7 @@ ${solCadena(540, 325, 190)}
 ${filasSvg}
 <rect x="130" y="1322" width="820" height="112" rx="18" fill="#fff7e0" stroke="#f2b51d" stroke-width="2"/>
 <text x="540" y="1366" text-anchor="middle" font-family="${F}" font-size="27" font-weight="700" fill="#5c4200">El código no indica a quién votaste.</text>
-<text x="540" y="1406" text-anchor="middle" font-family="${F}" font-size="24" fill="#5c4200">Buscalo en Auditoría para comprobar que tu sobre está en la urna.</text>
+<text x="540" y="1406" text-anchor="middle" font-family="${F}" font-size="24" fill="#5c4200">Buscalo en la pestaña Fiscales para comprobar que tu sobre está en la urna.</text>
 ${dientes}
 <rect x="0" y="1520" width="${W}" height="8" fill="#f2b51d"/>
 <text x="540" y="1600" text-anchor="middle" font-family="${F}" font-size="36" font-weight="800" fill="#fff">Voto Abierto</text>
@@ -1416,7 +1463,7 @@ function Comprobante({ s, set, resto, finalizar }) {
       </div>
 
       <div className="px-5 pt-5">
-        <Secundario icono={Search} className="w-full min-h-12" onClick={() => set({ tab: "audit", q: v.hash, buscado: v.hash })}>Verificar mi sobre en Auditoría</Secundario>
+        <Secundario icono={Search} className="w-full min-h-12" onClick={() => set({ tab: "audit", sub: "verificar", q: v.hash, buscado: v.hash })}>Verificar mi sobre</Secundario>
         <section className="mt-5 rounded-2xl bg-amber-50 border border-amber-300 p-4 text-amber-950">
           <h2 className="font-bold text-lg flex items-center gap-2"><AlertTriangle size={21} aria-hidden="true" />¿Votaste bajo presión?</h2>
           <p className="text-sm mt-2 va-num">Mientras la urna siga abierta (quedan {resto} hs), podés volver a votar, desde el celular o en un punto de votación asistida. Solo cuenta el último voto.</p>
@@ -1429,7 +1476,7 @@ function Comprobante({ s, set, resto, finalizar }) {
         {s.anterior && (
           <div className="mt-4 text-sm text-slate-700">
             <p>Sobre reemplazado: <span className="va-hash">{corto(s.anterior)}</span></p>
-            <button type="button" className="py-2 font-semibold underline va-azul-t" onClick={() => set({ tab: "audit", q: s.anterior, buscado: s.anterior })}>Comprobar en Auditoría que ya no cuenta</button>
+            <button type="button" className="py-2 font-semibold underline va-azul-t" onClick={() => set({ tab: "audit", sub: "verificar", q: s.anterior, buscado: s.anterior })}>Comprobar que ya no cuenta</button>
           </div>
         )}
         <Secundario icono={User} className="w-full min-h-12 mt-4 mb-6" onClick={finalizar}>Finalizar y simular otro ciudadano</Secundario>
@@ -1556,9 +1603,12 @@ function Escrutinio({ s, set, resolver }) {
 
   if (!s.cerrada) {
     return (
-      <section className="px-5 py-5 border-t border-slate-200">
-        <h2 className="font-bold text-lg flex items-center gap-2"><Lock size={20} aria-hidden="true" />Resultados</h2>
-        <p className="text-sm text-slate-700 mt-1">Se conocen al cierre. Hasta entonces los votos siguen cifrados y nadie los puede ver, ni siquiera quien administra el sistema.</p>
+      <section className="px-5 py-5">
+        <div className="rounded-2xl border border-slate-200 p-4 flex items-center gap-4">
+          <span className="w-14 h-14 rounded-full grid place-items-center shrink-0 va-celeste"><Lock size={28} className="va-azul-t" aria-hidden="true" /></span>
+          <div><p className="ancha text-3xl font-extrabold va-num va-azul-t leading-none">{miles(s.urna.filter((u) => u.estado === "activo").length)}</p><p className="text-sm text-slate-600 mt-1">sobres cerrados en la urna</p></div>
+        </div>
+        <p className="text-sm text-slate-700 mt-4">Los resultados se conocen al cierre. Hasta entonces los votos siguen cifrados y nadie los puede ver, ni siquiera quien administra el sistema.</p>
         <Boton icono={Lock} className="mt-4" disabled={!s.urna.length} onClick={() => set({ cerrada: true, auto: false, escrutinio: 1, claves: [] })}>Cerrar la urna y hacer el escrutinio</Boton>
         {!s.urna.length && <p className="va-13 text-slate-600 mt-2">Primero tiene que haber al menos un voto.</p>}
       </section>
@@ -1574,9 +1624,8 @@ function Escrutinio({ s, set, resolver }) {
   agrupar(s.padron, {}).forEach((g) => { opciones.push(g.nombre); g.dist.forEach((d) => opciones.push(g.nombre + " / " + d.nombre)); });
 
   return (
-    <section className="px-5 py-5 border-t border-slate-200">
-      <h2 className="font-bold text-lg flex items-center gap-2"><Unlock size={20} aria-hidden="true" />Escrutinio</h2>
-      <ol className="mt-3 space-y-2.5" aria-live="polite">
+    <section className="px-5 py-5">
+      <ol className=" space-y-2.5" aria-live="polite">
         {pasos.map(([I, t], i) => {
           const hecho = etapa > i + 1 || etapa >= 7, actual = !hecho && etapa === i + 1;
           return (
@@ -1697,38 +1746,86 @@ function Padron({ s, set, cargar, usarPrueba }) {
   );
 }
 
+const ETAPAS_FISCAL = [
+  { id: "padron", t: "Padrón", cuando: "Antes de la jornada", icono: Users, desc: "Cargá y controlá el padrón definitivo. Solo vota quien está acá." },
+  { id: "jornada", t: "Participación", corto: "Jornada", cuando: "Durante la jornada", icono: BarChart3, desc: "Cuánta gente votó, por provincia y distrito. No se muestra a quién votaron." },
+  { id: "alertas", t: "Alertas", cuando: "Durante la jornada", icono: ShieldCheck, desc: "Redes desde las que salieron muchos votos. Nadie queda bloqueado: los votos quedan observados." },
+  { id: "verificar", t: "Verificar", cuando: "Durante y después", icono: Search, desc: "Cada votante puede comprobar con su código que su sobre está en la urna." },
+];
+
+function EncabezadoPaso({ etapas, actual, elegir, oscuro }) {
+  const i = etapas.findIndex((e) => e.id === actual), e = etapas[i];
+  return (
+    <div className="va-celeste px-4 pt-4 pb-4">
+      <ol className="flex gap-1.5" aria-label="Pasos">
+        {etapas.map((x, k) => (
+          <li key={x.id} className="flex-1 min-w-0">
+            <button type="button" onClick={() => elegir(x.id)} aria-current={x.id === actual ? "step" : undefined}
+              className="w-full rounded-xl px-1 py-2 flex flex-col items-center gap-1 text-xs font-bold transition-colors"
+              style={{ background: x.id === actual ? "#0d3a6b" : "rgba(255,255,255,.75)", color: x.id === actual ? "#fff" : "#0d3a6b" }}>
+              <span className="w-6 h-6 rounded-full grid place-items-center va-num" style={{ background: x.id === actual ? "#f2b51d" : "#e3effa", color: "#0d3a6b" }}>{k + 1}</span>
+              <span className="truncate max-w-full">{x.corto || x.t}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 va-azul-t">
+        <p className="text-xs font-bold tracking-widest uppercase opacity-80">Paso {i + 1} de {etapas.length} · {e.cuando}</p>
+        <h1 className="text-2xl font-bold leading-tight mt-0.5 flex items-center gap-2"><e.icono size={24} aria-hidden="true" />{e.t}</h1>
+        <p className="text-sm mt-1">{e.desc}</p>
+      </div>
+    </div>
+  );
+}
+
+function Siguiente({ etapas, actual, elegir, final }) {
+  const i = etapas.findIndex((e) => e.id === actual), sig = etapas[i + 1];
+  return (
+    <div className="px-5 pt-2 pb-6 flex gap-2">
+      {i > 0 && <Secundario icono={ArrowLeft} className="min-h-12 px-4" onClick={() => elegir(etapas[i - 1].id)}>Anterior</Secundario>}
+      {sig ? <Boton icono={ChevronRight} className="flex-1" onClick={() => elegir(sig.id)}>Siguiente: {sig.t}</Boton> : final}
+    </div>
+  );
+}
+
 function Auditoria({ s, set, reiniciar, visible, cargar, usarPrueba, resolver }) {
   const refVer = useRef(null);
-  useEffect(() => { if (visible && s.buscado && refVer.current) refVer.current.scrollIntoView({ block: "center" }); }, [visible]);
+  const sub = s.sub || "padron";
+  useEffect(() => { if (visible && s.buscado && sub === "verificar" && refVer.current) refVer.current.scrollIntoView({ block: "center" }); }, [visible, sub]);
   const vot = Object.keys(s.votaron).length, hab = s.padron.length;
   const reemplazados = s.urna.filter((u) => u.estado === "reemplazado").length;
   const q = s.buscado.trim().toLowerCase();
   const rec = q && s.urna.find((r) => r.hash === q || corto(r.hash) === q);
+  const elegir = (id) => set({ sub: id });
 
   return (
     <div>
-      <div className="va-celeste px-5 pt-5 pb-5">
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="text-2xl leading-tight font-bold va-azul-t">Auditoría</h1>
-          <span className={"shrink-0 rounded-full bg-white px-3 py-1 text-sm font-semibold flex items-center gap-1.5 " + (s.cerrada ? "text-slate-700" : "text-emerald-800")}><i className={"w-2 h-2 rounded-full " + (s.cerrada ? "bg-slate-500" : "bg-emerald-600")} />{s.cerrada ? "Urna cerrada" : "Urna abierta"}</span>
-        </div>
-        <div className="mt-4 va-azul-t">
-          <p className="ancha text-5xl font-extrabold va-num leading-none">{miles(vot)}</p>
-          <p className="text-base mt-1 va-num">personas votaron, de {miles(hab)} en el padrón ({pct(vot, hab)})</p>
-          <span className="block mt-3 h-3 bg-white rounded-r"><span className="va-barra block h-full rounded-r va-azul" style={{ width: (hab ? (vot / hab) * 100 : 0) + "%" }} /></span>
-        </div>
-        <label className="mt-4 flex items-center justify-between gap-3 py-2 text-sm font-semibold cursor-pointer va-azul-t">
-          <span>Simular que vota más gente del padrón</span>
-          <input type="checkbox" role="switch" disabled={s.cerrada} checked={s.auto} onChange={(e) => set({ auto: e.target.checked })} className="w-6 h-6" style={{ accentColor: "#0f4c8a" }} />
-        </label>
+      <EncabezadoPaso etapas={ETAPAS_FISCAL} actual={sub} elegir={elegir} />
+      <div className="flex items-center justify-between gap-3 px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-sm">
+        <span className={"font-semibold flex items-center gap-1.5 " + (s.cerrada ? "text-slate-700" : "text-emerald-800")}><i className={"w-2 h-2 rounded-full " + (s.cerrada ? "bg-slate-500" : "bg-emerald-600")} />{s.cerrada ? "Urna cerrada" : "Urna abierta"}</span>
+        <span className="va-num text-slate-700">{miles(vot)} votaron ({pct(vot, hab)})</span>
       </div>
 
-      <Participacion s={s} set={set} />
-      <Escrutinio s={s} set={set} resolver={resolver} />
+      {sub === "padron" && <div className="va-entra"><Padron s={s} set={set} cargar={cargar} usarPrueba={usarPrueba} /></div>}
 
+      {sub === "jornada" && (
+        <div className="va-entra">
+          <div className="px-5 pt-5 va-azul-t">
+            <p className="ancha text-5xl font-extrabold va-num leading-none">{miles(vot)}</p>
+            <p className="text-base mt-1 va-num">personas votaron, de {miles(hab)} en el padrón ({pct(vot, hab)})</p>
+            <span className="block mt-3 h-3 bg-slate-100 rounded-r"><span className="va-barra block h-full rounded-r va-azul" style={{ width: (hab ? (vot / hab) * 100 : 0) + "%" }} /></span>
+            <label className="mt-4 flex items-center justify-between gap-3 py-2 text-sm font-semibold cursor-pointer">
+              <span>Simular que vota más gente del padrón</span>
+              <input type="checkbox" role="switch" disabled={s.cerrada} checked={s.auto} onChange={(e) => set({ auto: e.target.checked })} className="w-6 h-6" style={{ accentColor: "#0f4c8a" }} />
+            </label>
+          </div>
+          <Participacion s={s} set={set} />
+        </div>
+      )}
+
+      {sub === "alertas" && <div className="va-entra">
       <section className="va-azul text-white px-5 py-5">
-        <h2 className="font-bold text-lg flex items-center gap-2"><ShieldCheck size={21} aria-hidden="true" />Alertas para fiscales</h2>
-        <dl className="mt-2">
+                <dl className="mt-2">
           {[[Router, "Alertas por red compartida", miles(s.alertas.length)], [AlertTriangle, "Alertas sin resolver", miles(s.alertas.filter((a) => a.estado === "pendiente").length)], [Repeat, "Sobres reemplazados (se descartan al cierre)", miles(reemplazados)], [ScanFace, "Validaciones dudosas derivadas a revisión", miles(s.dudosas || 0)]].map(([I, t, v], i) => (
             <div key={t} className="flex items-center gap-3 py-3" style={{ borderTop: i ? "1px solid #2f5c8d" : 0 }}>
               <I size={22} className="shrink-0" color="#9fcaf0" aria-hidden="true" />
@@ -1740,8 +1837,11 @@ function Auditoria({ s, set, reiniciar, visible, cargar, usarPrueba, resolver })
         <p className="mt-3 va-13" style={{ color: "#c5dcf0" }}>Las alertas no bloquean a nadie. Los votos de esa red quedan observados y se resuelven antes de abrir la urna: si se anulan, se descartan sin abrirse.</p>
       </section>
 
+      </div>}
+
+      {sub === "verificar" && <div className="va-entra">
       <section ref={refVer} className="px-5 py-5">
-        <h2 className="font-bold text-lg">Verificador de comprobante</h2>
+        
         <p className="text-sm text-slate-600 mt-1">Pegá el código de sobre que recibiste al votar.</p>
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); set({ buscado: s.q }); }}>
           <input id="hash" aria-label="Código de sobre" placeholder="0x..." autoComplete="off" autoCapitalize="off" spellCheck="false" value={s.q} onChange={(e) => set({ q: e.target.value, buscado: "" })}
@@ -1771,12 +1871,44 @@ function Auditoria({ s, set, reiniciar, visible, cargar, usarPrueba, resolver })
         </>}
       </section>
 
-      <Padron s={s} set={set} cargar={cargar} usarPrueba={usarPrueba} />
+      </div>}
 
+      <Siguiente etapas={ETAPAS_FISCAL} actual={sub} elegir={elegir}
+        final={<Boton icono={Lock} className="flex-1" onClick={() => set({ tab: "res" })}>Ir a Resultados</Boton>} />
       <section className="px-5 pb-6">
         <p className="va-13 text-slate-600">Listas y votos simulados, sin validez electoral.</p>
-        <Secundario icono={RotateCcw} className="mt-3 w-full min-h-12" onClick={reiniciar}>Reiniciar la votación</Secundario>
+        <button type="button" className="mt-1 py-2 text-sm font-semibold underline text-slate-600 flex items-center gap-1.5" onClick={reiniciar}><RotateCcw size={15} aria-hidden="true" />Reiniciar la votación</button>
       </section>
+    </div>
+  );
+}
+
+const ETAPAS_RES = [
+  { id: "abierta", t: "Urna abierta", cuando: "Durante la jornada", icono: Lock, desc: "Los votos están cifrados. Nadie puede ver resultados parciales." },
+  { id: "escrutinio", t: "Escrutinio", cuando: "Al cierre", icono: KeyRound, desc: "Se resuelven los observados, se mezclan los votos y los apoderados aportan sus claves." },
+  { id: "resultados", t: "Resultados", cuando: "Después del escrutinio", icono: BarChart3, desc: "Votos contados por lista, para todo el país, cada provincia o distrito." },
+];
+
+function Resultados({ s, set, resolver }) {
+  const actual = !s.cerrada ? "abierta" : s.escrutinio >= 7 ? "resultados" : "escrutinio";
+  const i = ETAPAS_RES.findIndex((e) => e.id === actual), e = ETAPAS_RES[i];
+  return (
+    <div>
+      <div className="va-azul text-white px-4 pt-4 pb-5">
+        <ol className="flex items-center" aria-label="Etapas">
+          {ETAPAS_RES.map((x, k) => (
+            <li key={x.id} className="flex-1 flex flex-col items-center gap-1 relative">
+              {k > 0 && <span className="absolute top-3.5 right-1/2 w-full h-0.5" style={{ background: k <= i ? "#f2b51d" : "#2f5c8d" }} aria-hidden="true" />}
+              <span className="relative z-10 w-7 h-7 rounded-full grid place-items-center text-sm font-bold va-num" style={{ background: k < i ? "#1f8a55" : k === i ? "#f2b51d" : "#2f5c8d", color: k === i ? "#0d3a6b" : "#fff" }}>{k < i ? <Check size={16} aria-hidden="true" /> : k + 1}</span>
+              <span className={"text-xs text-center " + (k === i ? "font-bold" : "opacity-80")}>{x.t}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 text-xs font-bold tracking-widest uppercase" style={{ color: "#f2b51d" }}>{e.cuando}</p>
+        <h1 className="text-2xl font-bold leading-tight mt-0.5 flex items-center gap-2"><e.icono size={24} aria-hidden="true" />{e.t}</h1>
+        <p className="text-sm mt-1" style={{ color: "#c5dcf0" }}>{e.desc}</p>
+      </div>
+      <Escrutinio s={s} set={set} resolver={resolver} />
     </div>
   );
 }
@@ -1877,7 +2009,7 @@ export default function App({ inicial }) {
   const cargar = (padron, fuente, avisos) => {
     const ok = guardarPadron({ padron, fuente });
     const av = ok ? avisos : [...avisos, "El padrón es muy grande para quedar guardado en este navegador: si recargás la página, hay que volver a cargarlo."];
-    set((x) => ({ ...votacionNueva(x), padron, fuente, avisosPadron: av, tab: "audit", recienCargado: true }));
+    set((x) => ({ ...votacionNueva(x), padron, fuente, avisosPadron: av, tab: "audit", sub: "padron", recienCargado: true }));
   };
   const usarPrueba = () => {
     guardarPadron(null);
@@ -1914,10 +2046,10 @@ export default function App({ inicial }) {
               <span className="rounded-md bg-amber-300 text-amber-950 px-2 py-1 va-13 font-bold">Demo</span>
             </div>
             <nav className="flex px-2" role="tablist" aria-label="Secciones" style={{ boxShadow: "inset 0 -3px 0 #f6b40e" }}>
-              {[["voto", "Modo Votante", Vote], ["audit", "Auditoría (Fiscales)", BarChart3]].map(([id, t, I]) => (
+              {[["voto", "Votar", Vote], ["audit", "Fiscales", ShieldCheck], ["res", "Resultados", BarChart3]].map(([id, t, I]) => (
                 <button key={id} id={"tab-" + id} type="button" role="tab" aria-selected={s.tab === id} onClick={() => set({ tab: id })}
                   className="px-3 text-sm font-semibold flex items-center justify-center gap-2 rounded-t-xl leading-tight text-left"
-                  style={{ minHeight: 48, flex: "1 1 50%", background: s.tab === id ? "#fff" : "transparent", color: s.tab === id ? "#0d3a6b" : "#fff" }}>
+                  style={{ minHeight: 48, flex: "1 1 33%", background: s.tab === id ? "#fff" : "transparent", color: s.tab === id ? "#0d3a6b" : "#fff" }}>
                   <I size={18} className="shrink-0" aria-hidden="true" />{t}
                 </button>
               ))}
@@ -1938,21 +2070,38 @@ export default function App({ inicial }) {
               {s.paso === 5 && <Comprobante s={s} set={set} resto={resto} finalizar={finalizar} />}
             </div>
           </main>
-          <main className={"flex-1 min-h-0 overflow-y-auto " + (voto ? "hidden" : "block")}>
-            <Auditoria s={s} set={set} reiniciar={reiniciar} visible={!voto} cargar={cargar} usarPrueba={usarPrueba} resolver={resolver} />
+          <main className={"flex-1 min-h-0 overflow-y-auto " + (s.tab === "audit" ? "block" : "hidden")}>
+            <Auditoria s={s} set={set} reiniciar={reiniciar} visible={s.tab === "audit"} cargar={cargar} usarPrueba={usarPrueba} resolver={resolver} />
+          </main>
+          <main className={"flex-1 min-h-0 overflow-y-auto " + (s.tab === "res" ? "block" : "hidden")}>
+            <Resultados s={s} set={set} resolver={resolver} />
           </main>
         </div>
       </div>
 
       <aside className="va-lado va-azul-t">
-        <p className="font-bold text-lg">Recorrido del votante</p>
-        <ol className="mt-3 space-y-1">
-          {PASOS.map((p, i) => (
-            <li key={p} className={"flex items-center gap-3 rounded-lg px-3 py-2 " + (i === s.paso ? "va-azul text-white font-bold" : "")}>
-              <span className="w-6 text-center va-num font-bold">{i < s.paso ? <Check size={19} strokeWidth={3} aria-label="Completado" /> : i + 1}</span>{p}
-            </li>
-          ))}
-        </ol>
+        {voto ? <>
+          <p className="font-bold text-lg">Recorrido del votante</p>
+          <ol className="mt-3 space-y-1">
+            {PASOS.map((p, i) => (
+              <li key={p} className={"flex items-center gap-3 rounded-lg px-3 py-2 " + (i === s.paso ? "va-azul text-white font-bold" : "")}>
+                <span className="w-6 text-center va-num font-bold">{i < s.paso ? <Check size={19} strokeWidth={3} aria-label="Completado" /> : i + 1}</span>{p}
+              </li>
+            ))}
+          </ol>
+        </> : <>
+          <p className="font-bold text-lg">Recorrido de los fiscales</p>
+          <ol className="mt-3 space-y-1">
+            {[...ETAPAS_FISCAL.map((e) => [e.id, e.t, "audit"]), ["res", "Escrutinio y resultados", "res"]].map(([id, t, tab], i) => {
+              const act = tab === "res" ? s.tab === "res" : s.tab === "audit" && (s.sub || "padron") === id;
+              return (
+                <li key={id}><button type="button" onClick={() => set(tab === "res" ? { tab } : { tab, sub: id })} className={"w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left " + (act ? "va-azul text-white font-bold" : "hover:bg-white/40")}>
+                  <span className="w-6 text-center va-num font-bold">{i + 1}</span>{t}
+                </button></li>
+              );
+            })}
+          </ol>
+        </>}
       </aside>
     </div>
   );
