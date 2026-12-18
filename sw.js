@@ -1,5 +1,5 @@
 // Guarda la app en el dispositivo para que abra rápido y funcione con mala conexión.
-const VERSION = "voto-abierto-v5";
+const VERSION = "voto-abierto-v6";
 const BASE = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png",
   "./vendor/react.production.min.js", "./vendor/react-dom.production.min.js", "./vendor/lucide-react.min.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())); });

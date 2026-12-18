@@ -10,6 +10,7 @@
     ArrowLeft,
     ArrowLeftRight,
     BarChart3,
+    Bell,
     Camera,
     Eye,
     BatteryFull,
@@ -56,17 +57,20 @@
     id: "l2",
     num: "2",
     nombre: "Unidad Federal",
-    color: "#1668b8"
+    color: "#1668b8",
+    cand: ["Sergio Álvarez", "Marta Pereyra"]
   }, {
     id: "l14",
     num: "14",
     nombre: "Renovación y Producción",
-    color: "#c9791a"
+    color: "#c9791a",
+    cand: ["Sofía Romero", "Carlos Benítez"]
   }, {
     id: "l27",
     num: "27",
     nombre: "Frente Amplio Nacional",
-    color: "#7a3ea8"
+    color: "#7a3ea8",
+    cand: ["Julián Medina", "Laura Quiroga"]
   }, {
     id: "bl",
     num: "",
@@ -506,8 +510,11 @@
 @media(min-width:640px){.va-fondo{background:linear-gradient(#74acdf 0 33.3%,#fff 33.3% 66.6%,#74acdf 66.6%)}}
 @media(max-width:639px){.va-seguro{padding-top:env(safe-area-inset-top)}}
 .va-celeste{background:#74acdf}.va-azul{background:#0d3a6b}.va-azul-t{color:#0d3a6b}
-.va-btn{background:#0f4c8a;color:#fff}.va-btn:hover:not(:disabled){background:#0b3b6d}
-.va-btn:disabled{background:#dbe3ea;color:#5b6b7a;cursor:not-allowed}
+.va-btn{background:linear-gradient(180deg,#4a95d6,#2f7cc4);color:#fff;box-shadow:inset 0 0 0 2px #f2b51d,0 6px 14px -6px rgba(47,124,196,.6);text-transform:uppercase;letter-spacing:.04em}.va-btn:hover:not(:disabled){background:#2a70b2}
+.va-cabecera{background:linear-gradient(180deg,#84bdea 0%,#5a9fd8 55%,#3f86c8 100%)}
+.va-hoja{background:#eef5fb}
+.va-tarjeta{background:#fff;border-radius:18px;box-shadow:0 1px 2px rgba(13,58,107,.08),0 8px 20px -12px rgba(13,58,107,.25)}
+.va-btn:disabled{background:#dbe3ea;color:#5b6b7a;box-shadow:none;cursor:not-allowed}
 .va-13{font-size:13px;line-height:1.45}
 .va button:focus-visible,.va input:focus-visible,.va select:focus-visible{outline:3px solid #f2b51d;outline-offset:2px}
 .va-num{font-variant-numeric:tabular-nums}
@@ -2512,6 +2519,40 @@
       onClick: ir
     }, "Ingresar a la Boleta Digital")));
   }
+
+  // Barra de etapas: Identidad (pasos 1-2), Votación (3-4), Confirmación (5-6)
+  const FASES = [["Identidad", "Validación de identidad"], ["Votación", "Selección de lista"], ["Confirmación", "Confirmación del voto"]];
+  function Fases({
+    paso
+  }) {
+    const f = paso <= 1 ? 0 : paso <= 3 ? 1 : 2;
+    return /*#__PURE__*/React.createElement("div", {
+      className: "sticky top-0 z-10 px-4 py-2.5 text-center",
+      style: {
+        background: "#f7fafd",
+        borderBottom: "1px solid #dbe6f0"
+      },
+      "aria-label": `Paso ${paso + 1} de 6: ${PASOS[paso]}`
+    }, /*#__PURE__*/React.createElement("p", {
+      className: "text-xs font-extrabold tracking-wide va-azul-t uppercase"
+    }, "Elecciones internas · ", FASES[f][1]), /*#__PURE__*/React.createElement("ol", {
+      className: "mt-1 flex items-center justify-center gap-1.5 text-xs text-slate-600"
+    }, FASES.map(([t], i) => /*#__PURE__*/React.createElement("li", {
+      key: t,
+      className: "flex items-center gap-1.5"
+    }, i > 0 && /*#__PURE__*/React.createElement("span", {
+      "aria-hidden": "true"
+    }, "·"), /*#__PURE__*/React.createElement("span", {
+      className: i === f ? "font-bold va-azul-t" : ""
+    }, i + 1, ". ", t), i < f && /*#__PURE__*/React.createElement(CheckCircle2, {
+      size: 13,
+      className: "text-emerald-600",
+      "aria-label": "hecho"
+    })))));
+  }
+  function iniciales(n) {
+    return n.split(" ").map(x => x[0]).slice(0, 2).join("");
+  }
   function Boleta({
     s,
     set
@@ -2530,9 +2571,16 @@
     }, /*#__PURE__*/React.createElement(ArrowLeft, {
       size: 17,
       "aria-hidden": "true"
-    }), "Conservar mi voto actual"), /*#__PURE__*/React.createElement(Titulo, null, "Boleta Única Digital"), /*#__PURE__*/React.createElement("p", {
-      className: "mt-1 text-sm text-slate-600"
-    }, s.persona.dist, ", ", s.persona.prov, "."), (s.voto || s.previo) && /*#__PURE__*/React.createElement("p", {
+    }), "Conservar mi voto actual"), /*#__PURE__*/React.createElement("p", {
+      className: "text-center"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "inline-block rounded-full bg-white px-3 py-1 text-xs text-slate-600",
+      style: {
+        boxShadow: "0 0 0 1px #dbe6f0"
+      }
+    }, "Categoría: Candidatos nacionales · ", s.persona.dist, ", ", s.persona.prov)), /*#__PURE__*/React.createElement(Titulo, {
+      className: "mt-3"
+    }, "Boleta Única Digital"), (s.voto || s.previo) && /*#__PURE__*/React.createElement("p", {
       className: "mt-3 rounded-xl bg-amber-100 text-amber-950 px-3 py-3 text-sm flex gap-2"
     }, /*#__PURE__*/React.createElement(Repeat, {
       size: 18,
@@ -2542,7 +2590,7 @@
       className: "mt-4 space-y-3",
       role: "radiogroup",
       "aria-label": "Elegí una opción"
-    }, LISTAS.map(l => {
+    }, LISTAS.map((l, k) => {
       const on = s.sel === l.id;
       return /*#__PURE__*/React.createElement("button", {
         key: l.id,
@@ -2552,66 +2600,72 @@
         onClick: () => set({
           sel: l.id
         }),
-        className: "w-full text-left bg-white flex items-stretch overflow-hidden rounded-lg transition-shadow",
+        className: "va-tarjeta w-full text-left flex items-center gap-3 px-3 py-3 transition-shadow",
         style: {
-          boxShadow: on ? `0 0 0 3px ${l.color}` : "0 0 0 1px #a9b5c0"
+          boxShadow: on ? "0 0 0 3px #f2b51d, 0 10px 24px -12px rgba(242,181,29,.7)" : "0 0 0 1px #dbe6f0, 0 6px 16px -12px rgba(13,58,107,.3)"
         }
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "ancha w-20 shrink-0 text-white flex flex-col items-center justify-center py-3",
+      }, l.cand ? /*#__PURE__*/React.createElement("span", {
+        className: "w-14 h-14 rounded-full shrink-0 grid place-items-center text-white text-lg font-extrabold",
         style: {
-          background: l.color
-        }
-      }, l.num ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
-        className: "text-sm"
-      }, "Lista"), /*#__PURE__*/React.createElement("span", {
-        className: "text-3xl font-extrabold leading-none va-num"
-      }, l.num)) : /*#__PURE__*/React.createElement("span", {
-        className: "block w-9 h-11 bg-white rounded-sm opacity-90"
-      })), /*#__PURE__*/React.createElement("span", {
-        className: "flex-1 px-3 py-3"
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "block font-bold text-base leading-tight"
-      }, l.nombre), l.num ? /*#__PURE__*/React.createElement("span", {
-        className: "flex items-center gap-2 mt-2"
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "flex shrink-0",
+          background: `linear-gradient(135deg, ${l.color}, #0d3a6b)`,
+          boxShadow: "0 0 0 3px #fff, 0 0 0 4px #dbe6f0"
+        },
         "aria-hidden": "true"
-      }, [0, 1].map(i => /*#__PURE__*/React.createElement("span", {
-        key: i,
-        className: "w-9 h-9 rounded-full bg-slate-200 border-2 border-white flex items-end justify-center overflow-hidden " + (i ? "-ml-3" : "")
-      }, /*#__PURE__*/React.createElement(User, {
-        size: 28,
-        className: "text-slate-400",
-        fill: "currentColor"
-      })))), /*#__PURE__*/React.createElement("span", {
-        className: "va-13 text-slate-600"
-      }, "Precandidatos a Presidente y Vice: a definir")) : /*#__PURE__*/React.createElement("span", {
+      }, iniciales(l.cand[0])) : /*#__PURE__*/React.createElement("span", {
+        className: "w-14 h-14 rounded-full shrink-0 grid place-items-center bg-slate-100",
+        "aria-hidden": "true"
+      }, /*#__PURE__*/React.createElement("span", {
+        className: "block w-6 h-8 bg-white rounded-sm",
+        style: {
+          boxShadow: "0 0 0 1px #c3ccd5"
+        }
+      })), /*#__PURE__*/React.createElement("span", {
+        className: "flex-1 min-w-0"
+      }, l.num && /*#__PURE__*/React.createElement("span", {
+        className: "inline-block rounded-md px-1.5 py-0.5 text-xs font-bold va-azul-t",
+        style: {
+          background: "#e3effa"
+        }
+      }, "Nº ", k + 1), /*#__PURE__*/React.createElement("span", {
+        className: "block font-extrabold text-base leading-tight uppercase va-azul-t mt-1"
+      }, l.num ? `Lista ${l.num} · ${l.nombre}` : l.nombre), l.cand ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
+        className: "block va-13 text-slate-500 mt-1"
+      }, "Precandidatos a la Presidencia"), /*#__PURE__*/React.createElement("span", {
+        className: "block text-sm font-semibold text-slate-700"
+      }, l.cand[0], " · ", l.cand[1])) : /*#__PURE__*/React.createElement("span", {
         className: "block va-13 text-slate-600 mt-1"
       }, "No elijo ninguna de las listas")), /*#__PURE__*/React.createElement("span", {
-        className: "flex items-center pr-3"
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "w-7 h-7 border-2 rounded flex items-center justify-center",
-        style: {
-          borderColor: on ? l.color : "#6b7a88"
+        className: "w-8 h-8 rounded-full shrink-0 grid place-items-center transition-colors",
+        style: on ? {
+          background: "#2f7cc4",
+          boxShadow: "0 0 0 3px #cfe3f6"
+        } : {
+          boxShadow: "inset 0 0 0 2px #9aa9b7"
         }
       }, on && /*#__PURE__*/React.createElement(Check, {
-        size: 22,
+        size: 18,
         strokeWidth: 3.5,
         className: "va-pop",
-        color: l.color,
+        color: "#fff",
         "aria-hidden": "true"
-      }))));
+      })));
     })), /*#__PURE__*/React.createElement("p", {
-      className: "va-13 text-slate-600 mt-3"
-    }, "Listas ficticias, solo para la demostración.")), /*#__PURE__*/React.createElement("div", {
-      className: "sticky bottom-0 bg-white border-t border-slate-200 px-5 pt-3 pb-5 mt-4"
+      className: "va-13 text-slate-600 mt-3 text-center"
+    }, "Listas y precandidatos ficticios, solo para la demostración.")), /*#__PURE__*/React.createElement("div", {
+      className: "sticky bottom-0 px-5 pt-3 pb-4 mt-4",
+      style: {
+        background: "rgba(247,250,253,.96)",
+        borderTop: "1px solid #dbe6f0"
+      }
     }, /*#__PURE__*/React.createElement(Boton, {
       icono: Lock,
       disabled: !s.sel,
       onClick: () => set({
         paso: 4
       })
-    }, "Confirmar y Emitir Voto")));
+    }, "Confirmar voto"), /*#__PURE__*/React.createElement("p", {
+      className: "va-13 text-center text-slate-500 mt-2"
+    }, "Voto seguro, secreto y auditado · Partido Justicialista")));
   }
   function Emision({
     emitir
@@ -4058,7 +4112,7 @@ ${dientes}
     }, /*#__PURE__*/React.createElement("div", {
       className: "va-pantalla relative w-full h-full bg-white overflow-hidden flex flex-col"
     }, /*#__PURE__*/React.createElement("header", {
-      className: "va-azul text-white shrink-0 va-seguro"
+      className: "va-cabecera text-white shrink-0 va-seguro"
     }, /*#__PURE__*/React.createElement("div", {
       className: "hidden sm:flex items-center justify-between px-7 pt-3 text-sm font-semibold va-num",
       "aria-hidden": "true"
@@ -4081,25 +4135,48 @@ ${dientes}
     }), /*#__PURE__*/React.createElement(BatteryFull, {
       size: 18
     }))), /*#__PURE__*/React.createElement("div", {
-      className: "flex items-center gap-3 px-4 pt-3 pb-2"
-    }, /*#__PURE__*/React.createElement(Logo, null), /*#__PURE__*/React.createElement("div", {
-      className: "flex-1 min-w-0"
-    }, /*#__PURE__*/React.createElement("p", {
-      className: "ancha font-bold text-lg leading-tight"
-    }, "Interna Nacional"), /*#__PURE__*/React.createElement("p", {
-      className: "va-13",
+      className: "flex items-center gap-3 px-4 pt-3 pb-3"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "w-11 h-11 rounded-full bg-white grid place-items-center shrink-0",
       style: {
-        color: "#c5dcf0"
+        boxShadow: "0 0 0 2px #f2b51d"
       }
-    }, "Peronismo · Voto Abierto")), /*#__PURE__*/React.createElement("span", {
-      className: "rounded-md bg-amber-300 text-amber-950 px-2 py-1 va-13 font-bold"
-    }, "Demo")), /*#__PURE__*/React.createElement("nav", {
+    }, /*#__PURE__*/React.createElement(Sol, {
+      size: 36
+    })), /*#__PURE__*/React.createElement("div", {
+      className: "flex-1 min-w-0",
+      style: {
+        textShadow: "0 1px 2px rgba(13,58,107,.35)"
+      }
+    }, /*#__PURE__*/React.createElement("p", {
+      className: "ancha font-extrabold text-xl leading-none"
+    }, "Internas PJ"), /*#__PURE__*/React.createElement("p", {
+      className: "text-xs font-bold tracking-widest mt-1"
+    }, "VOTO DIGITAL ", /*#__PURE__*/React.createElement("span", {
+      className: "ml-1 rounded bg-amber-300 text-amber-950 px-1.5 py-0.5 align-middle",
+      style: {
+        textShadow: "none",
+        fontSize: 10
+      }
+    }, "DEMO"))), /*#__PURE__*/React.createElement("span", {
+      className: "w-9 h-9 rounded-full bg-white/25 grid place-items-center",
+      "aria-hidden": "true"
+    }, /*#__PURE__*/React.createElement(User, {
+      size: 19
+    })), /*#__PURE__*/React.createElement("span", {
+      className: "relative w-9 h-9 rounded-full bg-white/25 grid place-items-center",
+      "aria-hidden": "true"
+    }, /*#__PURE__*/React.createElement(Bell, {
+      size: 18
+    }), /*#__PURE__*/React.createElement("i", {
+      className: "absolute top-1.5 right-2 w-2 h-2 rounded-full",
+      style: {
+        background: "#f2b51d"
+      }
+    }))), /*#__PURE__*/React.createElement("nav", {
       className: "flex px-2",
       role: "tablist",
-      "aria-label": "Secciones",
-      style: {
-        boxShadow: "inset 0 -3px 0 #f6b40e"
-      }
+      "aria-label": "Secciones"
     }, [["voto", "Votar", Vote], ["audit", "Fiscales", ShieldCheck], ["res", "Resultados", BarChart3]].map(([id, t, I]) => /*#__PURE__*/React.createElement("button", {
       key: id,
       id: "tab-" + id,
@@ -4111,10 +4188,11 @@ ${dientes}
       }),
       className: "px-3 text-sm font-semibold flex items-center justify-center gap-2 rounded-t-xl leading-tight text-left",
       style: {
-        minHeight: 48,
+        minHeight: 46,
         flex: "1 1 33%",
-        background: s.tab === id ? "#fff" : "transparent",
-        color: s.tab === id ? "#0d3a6b" : "#fff"
+        background: s.tab === id ? voto ? "#f7fafd" : "#fff" : "transparent",
+        color: s.tab === id ? "#0d3a6b" : "#fff",
+        boxShadow: s.tab === id ? "inset 0 3px 0 #f2b51d" : "none"
       }
     }, /*#__PURE__*/React.createElement(I, {
       size: 18,
@@ -4123,20 +4201,10 @@ ${dientes}
     }), t)))), /*#__PURE__*/React.createElement("main", {
       ref: scrollVoto,
       className: "flex-1 min-h-0 overflow-y-auto flex-col " + (voto ? "flex" : "hidden")
-    }, /*#__PURE__*/React.createElement("div", {
-      className: "flex gap-1 px-5 py-2.5 bg-white sticky top-0 z-10 items-center",
-      role: "img",
-      "aria-label": `Paso ${s.paso + 1} de 6: ${PASOS[s.paso]}`
-    }, PASOS.map((p, i) => /*#__PURE__*/React.createElement("i", {
-      key: p,
-      className: "flex-1 h-1.5 rounded-full",
-      style: {
-        background: i <= s.paso ? "#1668b8" : "#d5dee6"
-      }
-    })), /*#__PURE__*/React.createElement("span", {
-      className: "va-13 text-slate-600 pl-2 va-num"
-    }, "Paso ", s.paso + 1, " de 6")), /*#__PURE__*/React.createElement("div", {
-      className: "flex-1"
+    }, /*#__PURE__*/React.createElement(Fases, {
+      paso: s.paso
+    }), /*#__PURE__*/React.createElement("div", {
+      className: "flex-1 va-hoja"
     }, (s.paso === 0 || s.cerrada && s.paso !== 5) && /*#__PURE__*/React.createElement(Bienvenida, {
       s: s,
       ir: comenzar

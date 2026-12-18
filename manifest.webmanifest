@@ -1,6 +1,6 @@
 {
-  "name": "Interna Nacional - Voto Abierto",
-  "short_name": "Interna",
+  "name": "Internas PJ - Voto digital",
+  "short_name": "Internas PJ",
   "description": "Demo de interna digital: padrón cerrado, validación de identidad en el celular, voto en doble sobre y escrutinio con claves de apoderados.",
   "lang": "es-AR",
   "start_url": "./",
