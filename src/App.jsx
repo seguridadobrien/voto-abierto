@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, BarChart3, BatteryFull, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, CreditCard,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, BarChart3, Camera, Eye, BatteryFull, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, CreditCard,
   Download, FileUp, Fingerprint, Info, KeyRound, Loader2, Lock, Mail, MapPin, MessageSquare, Receipt, Repeat, RotateCcw,
-  Router, ScanFace, Search, Shuffle, ShieldCheck, Signal, Smartphone, Unlock, User, Users, Vote, Wand2, Wifi,
+  Router, ScanFace, ScanLine, Search, Shuffle, ShieldCheck, Signal, Smartphone, Unlock, User, Users, Vote, Wand2, Wifi,
 } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
@@ -251,6 +251,9 @@ const CSS = `
 @keyframes vaEntra{from{opacity:0;transform:translateX(14px)}}
 @keyframes vaPop{from{opacity:0;transform:scale(.6)}}
 @keyframes vaCae{0%,12%{transform:translateY(-34px)}70%,100%{transform:translateY(112px)}}
+@keyframes vaParp{0%,70%,100%{transform:scaleY(1)}80%,90%{transform:scaleY(.1)}}
+@keyframes vaVaiven{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+.va-parpadeo{animation:vaParp 1.8s ease-in-out infinite}.va-vaiven{animation:vaVaiven 1.2s ease-in-out infinite}
 @keyframes vaScan{from{top:6%}to{top:92%}}
 @keyframes vaIzq{from{transform:translateX(16px)}}
 @keyframes vaDer{from{transform:translateX(-16px)}}
@@ -673,28 +676,69 @@ function cuadro(video, escala = 1) {
   return c;
 }
 
-async function caraDeImagen(fuente) {
-  const f = await cargarFaceApi();
-  const todas = await f.detectAllFaces(fuente, new f.SsdMobilenetv1Options({ minConfidence: 0.35 })).withFaceLandmarks().withFaceDescriptors();
-  if (!todas.length) return null;
-  return todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0].descriptor;
+function promedio(ds) {
+  const r = new Float32Array(ds[0].length);
+  ds.forEach((d) => { for (let i = 0; i < r.length; i++) r[i] += d[i] / ds.length; });
+  return r;
 }
 
-function PantallaCamara({ titulo, children, video, espejo, cancelar, pie }) {
+let lienzoLuz = null;
+function luzMedia(v) {
+  const c = lienzoLuz || (lienzoLuz = document.createElement("canvas"));
+  c.width = 32; c.height = 24;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(v, 0, 0, 32, 24);
+  const d = g.getImageData(0, 0, 32, 24).data;
+  let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+  return s / (d.length / 4);
+}
+
+function PantallaCamara({ titulo, pasos, children, video, espejo, cancelar, pie }) {
   return (
     <div className="absolute inset-0 z-20 flex flex-col text-white" style={{ background: "#0b1f36" }} role="dialog" aria-label={titulo}>
-      <div className="px-5 pt-5 pb-3"><p className="text-xl font-bold">{titulo}</p>{children}</div>
-      <div className="relative flex-1 min-h-0 mx-4 rounded-2xl overflow-hidden" style={{ background: "#000" }}>
+      <div className="h-1.5 flex shrink-0" aria-hidden="true"><span className="flex-1 va-celeste" /><span className="flex-1 bg-white" /><span className="flex-1 va-celeste" /></div>
+      <div className="px-4 pt-3 pb-2 flex items-center gap-3">
+        <Sol size={34} />
+        <p className="text-lg font-bold flex-1 leading-tight">{titulo}</p>
+        <button type="button" onClick={cancelar} className="rounded-full px-3 py-1.5 text-sm font-semibold" style={{ background: "rgba(255,255,255,.14)" }}>Cancelar</button>
+      </div>
+      {pasos && (
+        <ol className="px-4 pb-3 flex gap-1.5">
+          {pasos.map((p, i) => (
+            <li key={i} className="flex-1 min-w-0 flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold transition-colors"
+              style={{ background: p.ok ? "#1f8a55" : p.activo ? "#f2b51d" : "rgba(255,255,255,.1)", color: p.activo && !p.ok ? "#2b1f00" : "#fff" }}>
+              {p.ok ? <Check size={14} className="shrink-0" aria-hidden="true" /> : <span className="shrink-0 w-4 h-4 rounded-full grid place-items-center" style={{ border: "1.5px solid currentColor", fontSize: 10 }}>{i + 1}</span>}
+              <span className="truncate">{p.t}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="relative flex-1 min-h-0 mx-3 rounded-3xl overflow-hidden" style={{ background: "#000" }}>
         <video ref={video} className="absolute inset-0 w-full h-full object-cover" style={espejo ? { transform: "scaleX(-1)" } : {}} playsInline muted />
         {pie && <div className="absolute inset-0 pointer-events-none">{pie}</div>}
       </div>
-      <div className="px-5 py-4 flex flex-col gap-2">
-        <p className="va-13 text-center" style={{ color: "#c5dcf0" }}>Las imágenes se procesan en este dispositivo y no se envían a ningún servidor.</p>
-        <button type="button" onClick={cancelar} className="py-3 text-base font-semibold underline">Cancelar</button>
+      <div className="px-4 pt-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+        {children}
+        <p className="va-13 text-center mt-2 flex items-center justify-center gap-1.5" style={{ color: "#9fbfdd" }}><Lock size={13} aria-hidden="true" />Las imágenes se procesan en este dispositivo y no salen de él.</p>
       </div>
     </div>
   );
 }
+
+function Indicacion({ icono: I, anim = "", titulo, detalle, tono = "normal" }) {
+  return (
+    <div className="rounded-2xl bg-white text-slate-900 px-4 py-3 flex items-center gap-3" aria-live="polite">
+      <span className="w-12 h-12 rounded-full grid place-items-center shrink-0" style={{ background: tono === "ok" ? "#d7f2e3" : "#e3effa" }}>
+        <I size={26} className={anim} color={tono === "ok" ? "#1f8a55" : "#0d3a6b"} aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-lg font-bold leading-tight va-azul-t">{titulo}</p>
+        {detalle && <p className="text-sm text-slate-600 mt-0.5">{detalle}</p>}
+      </div>
+    </div>
+  );
+}
+
 
 // MRZ (las 3 líneas con <<< del dorso del DNI nuevo). Se valida con los dígitos de control.
 function digitoControl(t) {
@@ -733,7 +777,8 @@ function achicar(fuente, max) {
 }
 function mitadInferior(c) {
   const d = document.createElement("canvas"); d.width = c.width; d.height = Math.round(c.height * 0.5);
-  d.getContext("2d").drawImage(c, 0, c.height - d.height, c.width, d.height, 0, 0, d.width, d.height);
+  const g = d.getContext("2d"); g.filter = "grayscale(1) contrast(1.5)";
+  g.drawImage(c, 0, c.height - d.height, c.width, d.height, 0, 0, d.width, d.height);
   return d;
 }
 
@@ -753,33 +798,69 @@ async function datosDeImagen(c, conOCR) {
   }
   return null;
 }
-async function caraMasGrande(c) {
+// Busca la cara más grande y guarda una miniatura para mostrarla
+async function caraMasGrande(c, conFoto) {
   const f = await cargarFaceApi();
   const todas = await f.detectAllFaces(c, new f.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks().withFaceDescriptors();
   if (!todas.length) return null;
-  const x = todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
-  return { descriptor: x.descriptor, ancho: x.detection.box.width / c.width };
+  const x = todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0], box = x.detection.box;
+  let foto = null;
+  if (conFoto) {
+    const m = 0.45, x0 = Math.max(0, box.x - box.width * m), y0 = Math.max(0, box.y - box.height * m);
+    const w = Math.min(c.width - x0, box.width * (1 + 2 * m)), h = Math.min(c.height - y0, box.height * (1 + 2 * m));
+    const r = document.createElement("canvas"); r.width = 200; r.height = Math.round(200 * h / w);
+    const g = r.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, x0, y0, w, h, 0, 0, r.width, r.height);
+    foto = r.toDataURL("image/jpeg", 0.85);
+  }
+  return { descriptor: x.descriptor, ancho: box.width / c.width, foto };
+}
+
+function MarcoDNI({ etapa, buscando }) {
+  const color = etapa === "datos" ? "#74acdf" : "#f2b51d";
+  const esq = (pos, bordes) => <span className={"absolute w-9 h-9 " + pos} style={{ borderColor: color, borderStyle: "solid", borderWidth: 0, ...bordes }} />;
+  return (
+    <div className="absolute left-[7%] right-[7%] top-1/2 -translate-y-1/2" style={{ aspectRatio: "1.58", borderRadius: 16, boxShadow: "0 0 0 2000px rgba(8,22,40,.6)" }}>
+      {esq("left-0 top-0", { borderTopWidth: 5, borderLeftWidth: 5, borderTopLeftRadius: 16 })}
+      {esq("right-0 top-0", { borderTopWidth: 5, borderRightWidth: 5, borderTopRightRadius: 16 })}
+      {esq("left-0 bottom-0", { borderBottomWidth: 5, borderLeftWidth: 5, borderBottomLeftRadius: 16 })}
+      {esq("right-0 bottom-0", { borderBottomWidth: 5, borderRightWidth: 5, borderBottomRightRadius: 16 })}
+      {etapa === "datos" ? (
+        <div className="absolute left-[7%] right-[7%] bottom-[9%] space-y-1.5 opacity-60" aria-hidden="true">
+          {[0, 1, 2].map((i) => <div key={i} className="font-mono text-xs tracking-widest truncate" style={{ color }}>{i === 0 ? "IDARG<<<<<<<<<<<<<<<<<<<<<<<" : i === 1 ? "<<<<<<<<<<<<<<<<<<<<<<<<<<<<" : "APELLIDO<<NOMBRE<<<<<<<<<<<<"}</div>)}
+        </div>
+      ) : (
+        <div className="absolute left-[6%] top-[22%] w-[27%] h-[62%] rounded-lg opacity-70" style={{ border: `2px dashed ${color}` }} aria-hidden="true" />
+      )}
+      {buscando && <div className="va-scan absolute left-4 right-4 h-0.5 rounded-full" style={{ background: color, boxShadow: `0 0 14px 2px ${color}` }} />}
+    </div>
+  );
 }
 
 function EscanerDNI({ listo, cancelar }) {
   const { video, error, lista } = usarCamara("environment");
   const [etapa, setEtapa] = useState("datos"); // datos -> cara
-  const [msj, setMsj] = useState("Cargando el lector (la primera vez tarda unos segundos)...");
+  const [cargando, setCargando] = useState(true);
+  const [msj, setMsj] = useState("");
   const [archivoErr, setArchivoErr] = useState("");
   const input = useRef(null);
   const datos = useRef(null);
+  const caras = useRef([]);
   const fin = useRef(false);
   const ocupado = useRef(false);
 
-  const terminar = (descriptor) => { if (fin.current) return; fin.current = true; listo({ ...datos.current, descriptor }); };
-  const pasarACara = () => { setEtapa("cara"); setMsj("Listo, ya tengo tu número. Ahora dalo vuelta y mostrá el frente del DNI, con tu foto."); };
+  const terminar = (lista) => {
+    if (fin.current) return; fin.current = true;
+    if (navigator.vibrate) navigator.vibrate(80);
+    listo({ ...datos.current, descriptor: lista.length ? promedio(lista.map((x) => x.descriptor)) : null, foto: lista.length ? lista.find((x) => x.foto)?.foto || null : null });
+  };
+  const pasarACara = () => { if (navigator.vibrate) navigator.vibrate(60); setEtapa("cara"); setMsj(""); };
 
   useEffect(() => {
     if (!lista) return;
     let vivo = true, t = null, ultOCR = 0;
     Promise.all([cargarZXing(), cargarFaceApi()]).then(() => {
       if (!vivo) return;
-      setMsj("Mostrá el dorso del DNI, con las tres líneas de letras y <<< bien visibles. Si tu DNI tiene un código de barras ancho en el frente, mostrá el frente.");
+      setCargando(false);
       cargarOCR().catch(() => {});
       const ciclo = async () => {
         if (!vivo || fin.current) return;
@@ -787,27 +868,33 @@ function EscanerDNI({ listo, cancelar }) {
         if (v && v.videoWidth && !ocupado.current) {
           ocupado.current = true;
           try {
-            const c = achicar(v, 1600);
             if (!datos.current) {
+              const c = achicar(v, 1600);
               const ahora = Date.now(), ocr = ahora - ultOCR > 1500;
               if (ocr) ultOCR = ahora;
               const d = await datosDeImagen(c, ocr);
               if (d && vivo) {
                 datos.current = d;
-                if (d.tipo === "pdf417") { const f = await caraMasGrande(c); if (f && f.ancho > 0.05) terminar(f.descriptor); else pasarACara(); }
+                if (d.tipo === "pdf417") { const f = await caraMasGrande(c, true); if (f && f.ancho > 0.05) terminar([f]); else pasarACara(); }
                 else pasarACara();
               }
             } else {
-              const f = await caraMasGrande(achicar(v, 960));
-              if (f && f.ancho > 0.08 && vivo) terminar(f.descriptor);
+              const f = await caraMasGrande(achicar(v, 1920), !caras.current.some((x) => x.foto));
+              if (!vivo) return;
+              if (f && f.ancho > 0.07) {
+                caras.current.push(f);
+                setMsj("Foto encontrada. Quedate quieto un segundo...");
+                if (caras.current.length >= 2) terminar(caras.current);
+              } else if (f) setMsj("Acercá un poco más el DNI a la cámara.");
+              else setMsj("");
             }
           } catch (e) { /* sigue intentando */ }
           ocupado.current = false;
         }
-        t = setTimeout(ciclo, 300);
+        t = setTimeout(ciclo, 250);
       };
       ciclo();
-    }).catch(() => setMsj("No se pudo cargar el lector. Revisá la conexión."));
+    }).catch(() => { setCargando(false); setMsj("No se pudo cargar el lector. Revisá la conexión."); });
     return () => { vivo = false; clearTimeout(t); };
   }, [lista]);
 
@@ -823,99 +910,161 @@ function EscanerDNI({ listo, cancelar }) {
         const bmp = await createImageBitmap(file);
         const c = achicar(bmp, 2000);
         if (!datos.current) { const d = await datosDeImagen(c, true); if (d) datos.current = d; }
-        const f = await caraMasGrande(c);
+        const f = await caraMasGrande(c, true);
         if (f && (!mejorCara || f.ancho > mejorCara.ancho)) mejorCara = f;
       }
       if (!datos.current) { setArchivoErr("No pude leer el número en esas fotos. Subí una foto nítida del dorso, donde están las líneas con <<<."); setMsj(""); return; }
-      if (mejorCara && mejorCara.ancho > 0.08) terminar(mejorCara.descriptor);
+      if (mejorCara && mejorCara.ancho > 0.08) terminar([mejorCara]);
       else { pasarACara(); setArchivoErr("Ya tengo tu número. Falta una foto del frente del DNI, con tu cara."); }
-    } catch (err) { setArchivoErr("No pude leer esas fotos."); }
+    } catch (err) { setArchivoErr("No pude leer esas fotos."); setMsj(""); }
   };
 
-  const marco = etapa === "datos" ? "#74acdf" : "#f2b51d";
+  const ind = error ? { icono: AlertTriangle, titulo: "Sin cámara", detalle: error }
+    : cargando ? { icono: Loader2, anim: "animate-spin", titulo: "Preparando el lector", detalle: "La primera vez tarda unos segundos." }
+    : etapa === "datos" ? { icono: ScanLine, titulo: "Mostrá el dorso del DNI", detalle: msj || "Que se vean bien las 3 líneas con <<<. Si tu DNI tiene un código de barras ancho en el frente, mostrá el frente." }
+    : { icono: ScanFace, titulo: "Ahora el frente, con tu foto", detalle: msj || "Dalo vuelta. Inclinalo un poco si la foto brilla." };
   return (
-    <PantallaCamara titulo={etapa === "datos" ? "Escaneá tu DNI (1 de 2)" : "Frente del DNI (2 de 2)"} video={video} cancelar={cancelar}
-      pie={<div className="absolute left-[6%] right-[6%] top-1/2 -translate-y-1/2 rounded-xl" style={{ aspectRatio: "1.58", border: `3px solid ${marco}`, boxShadow: "0 0 0 2000px rgba(0,0,0,.35)" }} />}>
-      <p className="text-sm mt-1" style={{ color: "#dbe9f6" }} aria-live="polite">{error || msj}</p>
+    <PantallaCamara titulo="Escaneá tu DNI" video={video} cancelar={cancelar}
+      pasos={[{ t: "Número del DNI", ok: etapa === "cara", activo: etapa === "datos" }, { t: "Foto del frente", ok: false, activo: etapa === "cara" }]}
+      pie={<MarcoDNI etapa={etapa} buscando={lista && !cargando} />}>
+      <Indicacion {...ind} tono={etapa === "cara" && !msj ? "normal" : "normal"} />
       {(error || lista) && (
         <>
           <input ref={input} type="file" accept="image/*" multiple className="hidden" onChange={desdeArchivos} />
-          <button type="button" onClick={() => input.current && input.current.click()} className="mt-2 text-sm font-semibold underline">O subí fotos del DNI (dorso y frente)</button>
-          {archivoErr && <p className="va-13 mt-1" style={{ color: "#ffd18a" }}>{archivoErr}</p>}
+          <button type="button" onClick={() => input.current && input.current.click()} className="mt-2 w-full text-sm font-semibold underline flex items-center justify-center gap-1.5"><FileUp size={16} aria-hidden="true" />O subí fotos del DNI (dorso y frente)</button>
+          {archivoErr && <p className="va-13 mt-1 text-center" style={{ color: "#ffd18a" }}>{archivoErr}</p>}
         </>
       )}
     </PantallaCamara>
   );
 }
 
-// Prueba de vida: parpadear y girar la cabeza, en orden al azar. Después se toma la cara de frente.
+// Prueba de vida: parpadear y girar la cabeza, en orden al azar. Después se toman 3 fotos de frente y se promedian.
+const NFOTOS = 3;
 function SelfieReal({ listo, cancelar }) {
   const { video, error, lista } = usarCamara("user");
   const orden = useRef(Math.random() < 0.5 ? ["parpadeo", "giro"] : ["giro", "parpadeo"]);
   const [paso, setPaso] = useState(0);
-  const [msj, setMsj] = useState("Cargando la prueba de vida (la primera vez tarda unos segundos)...");
-  const est = useRef({ ojosCerrados: false, girado: false, paso: 0, fin: false });
-  const TEXTOS = { parpadeo: "Parpadeá despacio", giro: "Girá la cabeza hacia un costado y volvé" };
+  const [cargando, setCargando] = useState(true);
+  const [aviso, setAviso] = useState("");
+  const [ubicada, setUbicada] = useState(false);
+  const [fotos, setFotos] = useState(0);
+  const [festejo, setFestejo] = useState(false);
+  const est = useRef({ cerrados: false, girado: false, paso: 0, fin: false, base: 0, ocupado: false, descs: [], foto: null, luzT: 0, oscuro: false, ultAviso: null, ultUb: null, ultFoto: 0 });
 
   useEffect(() => {
     if (!lista) return;
-    let vivo = true, raf = 0;
+    let vivo = true, raf = 0, tf = 0;
+    const e = est.current;
+    const avanzar = () => {
+      e.paso++; e.cerrados = false; e.girado = false; setPaso(e.paso);
+      if (navigator.vibrate) navigator.vibrate(60);
+      setFestejo(true); clearTimeout(tf); tf = setTimeout(() => vivo && setFestejo(false), 800);
+    };
     Promise.all([cargarMediaPipe(), cargarFaceApi()]).then(([fl]) => {
       if (!vivo) return;
-      setMsj("");
-      const ciclo = async () => {
-        if (!vivo || est.current.fin) return;
+      setCargando(false);
+      const ciclo = () => {
+        if (!vivo || e.fin) return;
         const v = video.current;
-        if (v && v.readyState >= 2) {
-          const r = fl.detectForVideo(v, performance.now());
+        if (v && v.readyState >= 2 && v.videoWidth) {
+          const ahora = performance.now();
+          if (ahora - e.luzT > 800) { e.luzT = ahora; try { e.oscuro = luzMedia(v) < 50; } catch (x) { /* nada */ } }
+          const r = fl.detectForVideo(v, ahora);
           const caras = r.faceLandmarks || [];
-          const e = est.current;
-          if (caras.length > 1) setMsj("Tiene que haber una sola persona frente a la cámara.");
-          else if (!caras.length) setMsj("No te veo. Poné la cara dentro del óvalo.");
+          const vw = v.videoWidth, vh = v.videoHeight;
+          const actual = orden.current[e.paso];
+          let av = "", ok = false, lm = null;
+          if (caras.length > 1) av = "Tiene que haber una sola persona frente a la cámara";
+          else if (!caras.length) av = "No te veo. Poné tu cara dentro del óvalo";
           else {
-            setMsj("");
-            const lm = caras[0];
+            lm = caras[0];
+            let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+            for (const p of lm) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+            const tam = Math.max((x1 - x0) * vw, (y1 - y0) * vh * 0.8) / Math.min(vw, vh);
+            const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+            if (tam < 0.3) av = "Acercate un poco";
+            else if (tam > 0.9) av = "Alejate un poco";
+            else if (Math.abs(cx - 0.5) > (actual === "giro" ? 0.25 : 0.15) || Math.abs(cy - 0.5) > 0.2) av = "Centrá tu cara en el óvalo";
+            else if (e.oscuro) av = "Hay poca luz. Ponete de frente a una ventana o una lámpara";
+            else ok = true;
+          }
+          if (e.ultAviso !== av) { e.ultAviso = av; setAviso(av); }
+          if (e.ultUb !== ok) { e.ultUb = ok; setUbicada(ok); }
+          if (ok) {
             const bs = {}; ((r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories) || []).forEach((c) => { bs[c.categoryName] = c.score; });
             const parp = ((bs.eyeBlinkLeft || 0) + (bs.eyeBlinkRight || 0)) / 2;
-            const izq = lm[33], der = lm[263], nariz = lm[1];
-            const giro = (nariz.x - izq.x) / ((der.x - izq.x) || 1);
-            const actual = orden.current[e.paso];
+            const d = (a, b) => Math.hypot((lm[a].x - lm[b].x) * vw, (lm[a].y - lm[b].y) * vh);
+            const ear = (d(159, 145) / (d(33, 133) || 1) + d(386, 374) / (d(362, 263) || 1)) / 2;
+            const cerrado = parp > 0.45 || (e.base > 0 && ear < e.base * 0.55);
+            const abierto = parp < 0.3 && (!e.base || ear > e.base * 0.78);
+            if (abierto && !e.cerrados) e.base = e.base ? e.base * 0.92 + ear * 0.08 : ear;
+            const giro = (lm[1].x - lm[33].x) / ((lm[263].x - lm[33].x) || 1);
             if (actual === "parpadeo") {
-              if (parp > 0.55) e.ojosCerrados = true;
-              else if (e.ojosCerrados && parp < 0.25) { e.ojosCerrados = false; e.paso++; setPaso(e.paso); }
+              if (cerrado) e.cerrados = true;
+              else if (e.cerrados && abierto) avanzar();
             } else if (actual === "giro") {
-              if (giro < 0.3 || giro > 0.7) e.girado = true;
-              else if (e.girado && giro > 0.42 && giro < 0.58) { e.girado = false; e.paso++; setPaso(e.paso); }
-            } else if (e.paso >= 2 && giro > 0.4 && giro < 0.6 && parp < 0.3) {
-              e.fin = true;
-              setMsj("Comparando con la foto de tu DNI...");
-              const desc = await caraDeImagen(cuadro(v));
-              if (!desc) { e.fin = false; setMsj("No pude tomar bien tu cara. Quedate quieto mirando de frente."); }
-              else return listo(desc);
+              if (giro < 0.33 || giro > 0.67) e.girado = true;
+              else if (e.girado && giro > 0.4 && giro < 0.6) avanzar();
+            } else if (e.paso >= 2 && !e.ocupado && abierto && giro > 0.38 && giro < 0.62 && ahora - e.ultFoto > 250) {
+              e.ocupado = true; e.ultFoto = ahora;
+              caraMasGrande(cuadro(v), !e.foto).then((f) => {
+                e.ocupado = false;
+                if (!vivo || e.fin || !f) return;
+                e.descs.push(f.descriptor); if (f.foto) e.foto = f.foto;
+                setFotos(e.descs.length);
+                if (e.descs.length >= NFOTOS) { e.fin = true; if (navigator.vibrate) navigator.vibrate(80); listo({ descriptor: promedio(e.descs), foto: e.foto }); }
+              }).catch(() => { e.ocupado = false; });
             }
           }
         }
         raf = requestAnimationFrame(ciclo);
       };
       ciclo();
-    }).catch(() => setMsj("No se pudo cargar la prueba de vida. Revisá la conexión."));
-    return () => { vivo = false; cancelAnimationFrame(raf); };
+    }).catch(() => { setCargando(false); setAviso("No se pudo cargar la prueba de vida. Revisá la conexión."); });
+    return () => { vivo = false; cancelAnimationFrame(raf); clearTimeout(tf); };
   }, [lista]);
 
-  const instr = paso < 2 ? TEXTOS[orden.current[paso]] : "Ahora mirá de frente, quieto";
+  const actual = paso < 2 ? orden.current[paso] : "foto";
+  const INSTR = {
+    parpadeo: { icono: Eye, anim: "va-parpadeo", titulo: "Parpadeá despacio", detalle: "Cerrá los ojos un segundo y volvé a abrirlos." },
+    giro: { icono: ArrowLeftRight, anim: "va-vaiven", titulo: "Girá la cabeza", detalle: "Hacia un costado, y volvé a mirar de frente." },
+    foto: { icono: Camera, titulo: "Mirá de frente, quieto", detalle: fotos ? `Tomando tu foto (${fotos} de ${NFOTOS})...` : "Con los ojos abiertos. Sin anteojos de sol ni gorra." },
+  };
+  const ind = error ? { icono: AlertTriangle, titulo: "Sin cámara", detalle: error }
+    : cargando ? { icono: Loader2, anim: "animate-spin", titulo: "Preparando la prueba de vida", detalle: "La primera vez tarda unos segundos." }
+    : INSTR[actual];
+  const prog = Math.min(1, (paso + (paso >= 2 ? fotos / NFOTOS : 0)) / 3);
+  const NOMBRE = { parpadeo: "Parpadeo", giro: "Giro" };
   return (
     <PantallaCamara titulo="Prueba de vida" video={video} espejo cancelar={cancelar}
-      pie={<div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: "62%", aspectRatio: "0.78", borderRadius: "50%", border: `4px solid ${paso >= 2 ? "#3fbf7f" : "#74acdf"}`, boxShadow: "0 0 0 2000px rgba(11,31,54,.45)" }} />}>
-      <p className="text-lg font-bold mt-1" aria-live="polite">{error || msj || instr}</p>
-      <div className="flex gap-2 mt-2" aria-hidden="true">
-        {[0, 1].map((i) => <span key={i} className={"h-2 flex-1 rounded-full " + (i < paso ? "bg-emerald-500" : "bg-slate-600")} />)}
-      </div>
+      pasos={[...orden.current.map((x, i) => ({ t: NOMBRE[x], ok: paso > i, activo: paso === i })), { t: "Foto", ok: fotos >= NFOTOS, activo: paso >= 2 }]}
+      pie={
+        <>
+          <div className="absolute left-1/2 top-[47%] -translate-x-1/2 -translate-y-1/2" style={{ width: "min(66%, 300px)", aspectRatio: "0.78" }}>
+            <div className="absolute inset-0" style={{ borderRadius: "50%", boxShadow: "0 0 0 2000px rgba(8,22,40,.62)" }} />
+            <svg viewBox="0 0 100 128" className="absolute inset-0 w-full h-full overflow-visible" aria-hidden="true">
+              <ellipse cx="50" cy="64" rx="49" ry="63" fill="none" stroke={ubicada ? "#3fbf7f" : "rgba(255,255,255,.55)"} strokeWidth="2" strokeDasharray={ubicada ? "none" : "3 3"} />
+              <path d="M50 1 A49 63 0 1 1 49.99 1" fill="none" stroke="#f2b51d" strokeWidth="4.5" strokeLinecap="round" pathLength="100" strokeDasharray={`${prog * 100} 100`} strokeOpacity={prog > 0 ? 1 : 0} style={{ transition: "stroke-dasharray .45s ease" }} />
+            </svg>
+            {festejo && <div className="va-pop absolute inset-0 grid place-items-center"><span className="rounded-full p-4" style={{ background: "rgba(31,138,85,.92)" }}><Check size={46} color="#fff" aria-hidden="true" /></span></div>}
+          </div>
+          {!cargando && aviso && (
+            <div className="absolute left-3 right-3 top-3 flex justify-center">
+              <span className="va-pop rounded-full px-4 py-2 text-sm font-bold text-center shadow-lg" style={{ background: "#f2b51d", color: "#2b1f00" }}>{aviso}</span>
+            </div>
+          )}
+        </>
+      }>
+      <Indicacion {...ind} />
     </PantallaCamara>
   );
 }
 
-const UMBRAL_OK = 0.5, UMBRAL_DUDA = 0.6;
+const UMBRAL_OK = 0.55, UMBRAL_DUDA = 0.62;
 function distancia(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2; return Math.sqrt(s); }
+// Distancia -> porcentaje de coincidencia (0,40 ≈ 92 %, 0,55 ≈ 65 %, 0,60 = 50 %)
+function coincidencia(d) { return Math.round(100 / (1 + Math.exp((d - 0.6) * 12))); }
 
 function IdentidadReal({ s, set, simularRed }) {
   const [escaner, setEscaner] = useState(false);
@@ -930,14 +1079,14 @@ function IdentidadReal({ s, set, simularRed }) {
     const p = { dni: dniLeido.dni, nombre: [dniLeido.nombre, dniLeido.apellido].filter(Boolean).join(" ") || "Persona de prueba", prov: "Prueba", dist: "Agregado en la demo", afil: "" };
     set((x) => ({ padron: [p, ...x.padron] }));
   };
-  const comparar = (desc) => {
+  const comparar = ({ descriptor, foto }) => {
     setSelfie(false);
-    if (!dniLeido.descriptor) { setCara({ d: null, resultado: "sinfoto" }); return; }
-    const d = distancia(desc, dniLeido.descriptor);
-    setCara({ d, resultado: d <= UMBRAL_OK ? "ok" : d <= UMBRAL_DUDA ? "duda" : "no" });
+    if (!dniLeido.descriptor) { setCara({ d: null, resultado: "sinfoto", foto }); return; }
+    const d = distancia(descriptor, dniLeido.descriptor);
+    setCara({ d, foto, resultado: d <= UMBRAL_OK ? "ok" : d <= UMBRAL_DUDA ? "duda" : "no" });
   };
   const puede = persona && cara && (cara.resultado === "ok" || cara.resultado === "duda");
-  const similitud = cara && cara.d != null ? Math.max(0, Math.min(100, Math.round((1 - cara.d / 1.2) * 100))) : null;
+  const similitud = cara && cara.d != null ? coincidencia(cara.d) : null;
 
   return (
     <div className="va-entra">
@@ -959,7 +1108,10 @@ function IdentidadReal({ s, set, simularRed }) {
             <Secundario icono={CreditCard} className="w-full min-h-12" onClick={() => setEscaner(true)}>Escanear el DNI con la cámara</Secundario>
           ) : (
             <div className="va-pop rounded-xl bg-sky-50 border border-sky-200 px-3 py-3 text-sm">
-              <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />DNI {miles(Number(dniLeido.dni))} leído</p>
+              <div className="flex items-center gap-3">
+                {dniLeido.foto && <img src={dniLeido.foto} alt="Foto tomada del DNI" className="w-14 h-16 object-cover rounded-lg border-2 border-white shadow" />}
+                <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />DNI {miles(Number(dniLeido.dni))} leído</p>
+              </div>
               {(dniLeido.apellido || dniLeido.nombre) && <p className="mt-1 text-slate-700">{dniLeido.apellido}{dniLeido.nombre ? ", " + dniLeido.nombre : ""}</p>}
               {!dniLeido.descriptor && <p className="mt-1 text-amber-900">No encontré bien la foto en el DNI. Volvé a escanearlo con más luz para poder comparar tu cara.</p>}
               {persona ? (
@@ -991,7 +1143,20 @@ function IdentidadReal({ s, set, simularRed }) {
                 {cara.resultado === "no" && "Tu cara no coincide con la foto del DNI."}
                 {cara.resultado === "sinfoto" && "No hay foto del DNI para comparar. Escanealo de nuevo."}
               </p>
-              {similitud != null && <p className="mt-1 va-num">Similitud: {similitud}% (distancia {cara.d.toFixed(2)})</p>}
+              {(dniLeido.foto || cara.foto) && (
+                <div className="mt-3 flex items-center gap-3">
+                  {dniLeido.foto && <figure className="text-center"><img src={dniLeido.foto} alt="" className="w-16 h-20 object-cover rounded-lg border-2 border-white shadow" /><figcaption className="va-13 mt-1">DNI</figcaption></figure>}
+                  {similitud != null && (
+                    <div className="flex-1 text-center">
+                      <p className="text-2xl font-bold va-num">{similitud}%</p>
+                      <span className="block h-2 rounded-full bg-white/70 overflow-hidden"><span className="va-barra block h-full rounded-full" style={{ width: similitud + "%", background: cara.resultado === "ok" ? "#1f8a55" : cara.resultado === "duda" ? "#d99a0b" : "#c0392b" }} /></span>
+                      <p className="va-13 mt-1">coincidencia</p>
+                    </div>
+                  )}
+                  {cara.foto && <figure className="text-center"><img src={cara.foto} alt="" className="w-16 h-20 object-cover rounded-lg border-2 border-white shadow" /><figcaption className="va-13 mt-1">Vos</figcaption></figure>}
+                </div>
+              )}
+              {similitud != null && <p className="mt-2 va-13 va-num opacity-80">Distancia entre las caras: {cara.d.toFixed(2)} (aprueba hasta {UMBRAL_OK.toFixed(2)})</p>}
               {cara.resultado === "duda" && <p className="mt-1">En el sistema real este caso pasa a revisión del proveedor pago o de un operador. En la demo podés seguir.</p>}
               <button type="button" onClick={() => setSelfie(true)} className="mt-2 font-semibold underline">Repetir la prueba</button>
             </div>
@@ -1136,14 +1301,94 @@ async function descargar(nombre, texto) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Comprobante como imagen PNG, con los colores de la interna
+function solCadena(cx, cy, tam) {
+  const k = tam / 100; let p = "";
+  for (let i = 0; i < 32; i++) {
+    const a = (i * Math.PI) / 16, recto = i % 2 === 0, r1 = 21, r2 = recto ? 46 : 42;
+    const x1 = 50 + Math.cos(a) * r1, y1 = 50 + Math.sin(a) * r1, x2 = 50 + Math.cos(a) * r2, y2 = 50 + Math.sin(a) * r2;
+    if (recto) { const px = -Math.sin(a) * 3.2, py = Math.cos(a) * 3.2; p += `<path d="M${x1 + px} ${y1 + py}L${x2} ${y2}L${x1 - px} ${y1 - py}Z" fill="#f6b40e" stroke="#85340a" stroke-width="0.8"/>`; }
+    else { const mx = 50 + Math.cos(a + 0.06) * (r1 + r2) / 2, my = 50 + Math.sin(a + 0.06) * (r1 + r2) / 2; p += `<path d="M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}" fill="none" stroke="#f6b40e" stroke-width="2.6" stroke-linecap="round"/>`; }
+  }
+  p += `<circle cx="50" cy="50" r="21" fill="#f6b40e" stroke="#85340a" stroke-width="1.2"/><path d="M41 46q2-2 4 0M55 46q2-2 4 0M45 58q5 4 10 0" fill="none" stroke="#85340a" stroke-width="1.6" stroke-linecap="round"/>`;
+  return `<g transform="translate(${cx - tam / 2} ${cy - tam / 2}) scale(${k})">${p}</g>`;
+}
+function xml(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+
+function svgComprobante({ hash, bloque, hora, fecha, dist, prov, reemplazo }) {
+  const W = 1080, H = 1720, F = "Helvetica, Arial, sans-serif", M = "Menlo, Consolas, 'Courier New', monospace";
+  const filas = [["Registro", "#" + bloque], ["Fecha y hora", `${fecha}, ${hora} hs`], ["Distrito", dist], ["Provincia", prov]];
+  let y = 1058, filasSvg = "";
+  filas.forEach(([k, v], i) => {
+    filasSvg += `<text x="130" y="${y}" font-family="${F}" font-size="30" fill="#5b6b7a">${xml(k)}</text><text x="950" y="${y}" font-family="${F}" font-size="32" font-weight="700" fill="#0d3a6b" text-anchor="end">${xml(v.length > 34 ? v.slice(0, 33) + "…" : v)}</text>`;
+    if (i < filas.length - 1) filasSvg += `<line x1="130" x2="950" y1="${y + 32}" y2="${y + 32}" stroke="#e2e8f0" stroke-width="2"/>`;
+    y += 72;
+  });
+  const dientes = Array.from({ length: 46 }, (_, i) => `<circle cx="${80 + i * 20 + 10}" cy="1460" r="7" fill="#0d3a6b"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+<rect width="${W}" height="${H}" fill="#0d3a6b"/>
+<rect y="0" width="${W}" height="250" fill="#74acdf"/><rect y="250" width="${W}" height="150" fill="#fff"/><rect y="400" width="${W}" height="120" fill="#74acdf"/><rect y="520" width="${W}" height="10" fill="#f2b51d"/>
+<text x="540" y="92" text-anchor="middle" font-family="${F}" font-size="28" font-weight="700" letter-spacing="5" fill="#0d3a6b">REPÚBLICA ARGENTINA</text>
+<text x="540" y="168" text-anchor="middle" font-family="${F}" font-size="62" font-weight="800" fill="#0d3a6b">Interna Nacional del Peronismo</text>
+<text x="540" y="222" text-anchor="middle" font-family="${F}" font-size="30" fill="#0d3a6b">Definición de candidaturas</text>
+${solCadena(540, 325, 190)}
+<text x="540" y="476" text-anchor="middle" font-family="${F}" font-size="34" font-weight="800" letter-spacing="6" fill="#0d3a6b">COMPROBANTE DE VOTO</text>
+<rect x="80" y="580" width="920" height="880" rx="34" fill="#fff"/>
+<circle cx="540" cy="672" r="52" fill="#1f8a55"/><path d="M514 673l18 18 34-36" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="540" y="782" text-anchor="middle" font-family="${F}" font-size="44" font-weight="800" fill="#0d3a6b">Tu voto quedó guardado en la urna</text>
+<text x="540" y="828" text-anchor="middle" font-family="${F}" font-size="28" fill="#5b6b7a">${reemplazo ? "Reemplaza a tu sobre anterior, que al cierre se descarta sin abrirse." : "En doble sobre: tu identidad y tu voto viajan separados."}</text>
+<rect x="130" y="858" width="820" height="150" rx="18" fill="#eef5fc" stroke="#74acdf" stroke-width="2"/>
+<text x="540" y="900" text-anchor="middle" font-family="${F}" font-size="24" font-weight="700" letter-spacing="2" fill="#5b6b7a">CÓDIGO DE TU SOBRE</text>
+<text x="540" y="944" text-anchor="middle" font-family="${M}" font-size="27" fill="#0d3a6b">${xml(hash.slice(0, 34))}</text>
+<text x="540" y="982" text-anchor="middle" font-family="${M}" font-size="27" fill="#0d3a6b">${xml(hash.slice(34))}</text>
+${filasSvg}
+<rect x="130" y="1322" width="820" height="112" rx="18" fill="#fff7e0" stroke="#f2b51d" stroke-width="2"/>
+<text x="540" y="1366" text-anchor="middle" font-family="${F}" font-size="27" font-weight="700" fill="#5c4200">El código no indica a quién votaste.</text>
+<text x="540" y="1406" text-anchor="middle" font-family="${F}" font-size="24" fill="#5c4200">Buscalo en Auditoría para comprobar que tu sobre está en la urna.</text>
+${dientes}
+<rect x="0" y="1520" width="${W}" height="8" fill="#f2b51d"/>
+<text x="540" y="1600" text-anchor="middle" font-family="${F}" font-size="36" font-weight="800" fill="#fff">Voto Abierto</text>
+<text x="540" y="1650" text-anchor="middle" font-family="${F}" font-size="26" fill="#c5dcf0">PJ · Partidos aliados · Movimientos · Independientes</text>
+<text x="540" y="1692" text-anchor="middle" font-family="${F}" font-size="22" fill="#8fb3d6">Demostración sin validez electoral</text>
+</svg>`;
+}
+
+function imagenComprobante(datos) {
+  return new Promise((ok, mal) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      c.getContext("2d").drawImage(img, 0, 0);
+      c.toBlob((b) => (b ? ok(b) : mal(new Error("sin imagen"))), "image/png");
+    };
+    img.onerror = () => mal(new Error("sin imagen"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgComprobante(datos));
+  });
+}
+
+async function guardarImagen(nombre, blob) {
+  const file = new File([blob], nombre, { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+    try { await navigator.share({ files: [file], title: "Comprobante de voto" }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function Comprobante({ s, set, resto, finalizar }) {
   const v = s.voto;
   const [aviso, setAviso] = useState("");
   const avisar = (t) => { setAviso(t); };
   useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(""), 4000); return () => clearTimeout(t); }, [aviso]);
   const bajar = async () => {
+    try {
+      const b = await imagenComprobante({ hash: v.hash, bloque: v.bloque, hora: v.hora, fecha: new Date().toLocaleDateString("es-AR"), dist: s.persona.dist, prov: s.persona.prov, reemplazo: !!s.anterior });
+      await guardarImagen(`Comprobante-${v.hash.slice(2, 8)}.png`, b); avisar("Comprobante listo"); return;
+    } catch (e) { /* si falla, se baja en texto */ }
     const txt = [
-      "VOTO ABIERTO - COMPROBANTE DE DEMOSTRACIÓN", "Interna Abierta - Definición de Candidaturas", "",
+      "VOTO ABIERTO - COMPROBANTE DE DEMOSTRACIÓN", "Interna Nacional del Peronismo - Definición de candidaturas", "",
       "Código del sobre: " + v.hash, "Registro: #" + v.bloque, "Hora: " + v.hora, "Distrito: " + s.persona.dist + ", " + s.persona.prov, "",
       "Este comprobante identifica tu sobre cerrado. No indica a quién votaste.", "Simulación sin validez electoral.",
     ].join("\r\n");
