@@ -91,14 +91,20 @@ function filasDesdeCSV(texto) {
     out.push(cur);
     return out.map((v) => v.trim());
   };
-  return lineas.map(partir);
+  // Las filas se parten recién cuando se recorren: un padrón de millones no se duplica en memoria
+  return {
+    cab: partir(lineas[0]),
+    length: lineas.length,
+    cada: (fn) => { for (let i = 1; i < lineas.length; i++) { const l = lineas[i]; fn(l.indexOf('"') < 0 ? l.split(sep).map((v) => v.trim()) : partir(l)); } },
+  };
 }
 
 // Recibe filas (la primera es el encabezado) y devuelve { padron, avisos }
 // extra: datos generales del archivo (por ejemplo, distrito y partido de un padrón de la Justicia Electoral)
 function armarPadron(filas, extra = {}) {
   if (!filas.length) return { padron: [], avisos: ["El archivo está vacío."] };
-  const cab = filas[0].map(normal);
+  const cab = (filas.cab || filas[0]).map(normal);
+  const recorrer = filas.cada || ((fn) => filas.slice(1).forEach(fn));
   // Busca por orden de preferencia: primero el nombre exacto, después el que empieza igual
   const col = (...nombres) => {
     for (const n of nombres) { const i = cab.indexOf(n); if (i >= 0) return i; }
@@ -119,18 +125,26 @@ function armarPadron(filas, extra = {}) {
   const provFija = cProv < 0 ? extra.prov || "" : "";
   if (cProv < 0) avisos.push(provFija ? `El archivo no tiene columna de provincia: se tomó el distrito del archivo (${provFija}).` : "No hay columna de provincia: todos quedan en \"Sin provincia\".");
   if (cDist < 0) avisos.push("No hay columna de distrito, sección o municipio: todos quedan en \"Sin distrito\".");
-  const vistos = new Set(), padron = [];
+  // Se arma el índice por DNI y los conteos mientras se lee, y se reutilizan los textos repetidos
+  // (provincia, distrito, afiliación) para que un padrón de millones entre en memoria
+  const padron = [], idx = new Map(), provs = new Map(), textos = new Map();
+  const unico = (t) => { let u = textos.get(t); if (u === undefined) { textos.set(t, t); u = t; } return u; };
   let malos = 0, repetidos = 0;
-  filas.slice(1).forEach((f) => {
+  recorrer((f) => {
     if (!f.some((v) => String(v).trim())) return;
     const dni = String(f[cDni] ?? "").replace(/\D/g, "").replace(/^0+/, "");
     if (dni.length < 3 || dni.length > 9) { malos++; return; }
-    if (vistos.has(dni)) { repetidos++; return; }
-    vistos.add(dni);
+    if (idx.has(+dni)) { repetidos++; return; }
     const v = (i) => (i >= 0 ? String(f[i] ?? "").trim() : "");
     const nombre = v(cNomApe) || [v(cNom), v(cApe)].filter(Boolean).join(" ") || "Sin nombre";
-    padron.push({ dni, nombre, prov: v(cProv) || provFija || "Sin provincia", dist: v(cDist) || "Sin distrito", afil: v(cAfil) || extra.afil || "" });
+    const p = { dni, nombre, prov: unico(v(cProv) || provFija || "Sin provincia"), dist: unico(v(cDist) || "Sin distrito"), afil: unico(v(cAfil) || extra.afil || "") };
+    idx.set(+dni, padron.length);
+    padron.push(p);
+    let a = provs.get(p.prov); if (!a) provs.set(p.prov, (a = { nombre: p.prov, hab: 0, dist: new Map() }));
+    let d = a.dist.get(p.dist); if (!d) a.dist.set(p.dist, (d = { nombre: p.dist, hab: 0 }));
+    a.hab++; d.hab++;
   });
+  ESTRUCTURAS.set(padron, { idx, prov: provs });
   if (malos) avisos.push(`${malos} filas sin un DNI válido quedaron afuera.`);
   if (repetidos) avisos.push(`${repetidos} DNI repetidos se cargaron una sola vez.`);
   return { padron, avisos };
@@ -164,18 +178,49 @@ async function leerArchivo(file) {
   return { filas: filasDesdeCSV(await file.text()), extra: {} };
 }
 
+// Huella del padrón: se calcula por bloques de 200.000 personas y después se combinan (sirve para millones)
 async function huella(padron) {
-  const txt = padron.map((p) => [p.dni, p.prov, p.dist].join("|")).sort().join("\n");
   try {
-    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+    const partes = [];
+    for (let i = 0; i < padron.length; i += 200000) {
+      const txt = padron.slice(i, i + 200000).map((p) => p.dni + "|" + p.prov + "|" + p.dist).join("\n");
+      partes.push(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt))));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const todo = new Uint8Array(partes.length * 32); partes.forEach((h, k) => todo.set(h, k * 32));
+    const b = await crypto.subtle.digest("SHA-256", todo);
     return "0x" + Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
   } catch (e) { return ""; }
+}
+
+// Índice por DNI y cantidad de habilitados por provincia y distrito: se arma una sola vez por padrón
+const ESTRUCTURAS = new WeakMap();
+function estructura(padron) {
+  let e = ESTRUCTURAS.get(padron);
+  if (e) return e;
+  const idx = new Map(), prov = new Map();
+  for (let i = 0; i < padron.length; i++) {
+    const p = padron[i];
+    idx.set(+p.dni, i);
+    let a = prov.get(p.prov); if (!a) prov.set(p.prov, (a = { nombre: p.prov, hab: 0, dist: new Map() }));
+    let d = a.dist.get(p.dist); if (!d) a.dist.set(p.dist, (d = { nombre: p.dist, hab: 0 }));
+    a.hab++; d.hab++;
+  }
+  e = { idx, prov };
+  ESTRUCTURAS.set(padron, e);
+  return e;
+}
+function buscarDni(padron, dni) { const i = estructura(padron).idx.get(+dni); return i === undefined ? null : padron[i]; }
+function personaAlAzar(padron, votaron) {
+  for (let k = 0; k < 50; k++) { const p = padron[azar(0, padron.length - 1)]; if (!votaron[p.dni]) return p; }
+  return padron[azar(0, padron.length - 1)];
 }
 
 // Se guarda compacto (los nombres de provincia, distrito y afiliación una sola vez) para que entren padrones grandes
 function guardarPadron(dato) {
   try {
     if (!dato) { localStorage.removeItem(CLAVE_PADRON); return true; }
+    if (dato.padron.length > 150000) { localStorage.removeItem(CLAVE_PADRON); return false; }
     const tablas = { prov: [], dist: [], afil: [] }, idx = {};
     const i = (t, v) => { const k = t + "|" + v; if (!(k in idx)) { idx[k] = tablas[t].length; tablas[t].push(v); } return idx[k]; };
     const filas = dato.padron.map((p) => [p.dni, p.nombre, i("prov", p.prov), i("dist", p.dist), i("afil", p.afil || "")]);
@@ -462,7 +507,7 @@ function IdentidadSimulada({ s, set, setF, simularRed }) {
     return () => tareas.current.forEach(clearTimeout);
   }, []);
 
-  const persona = f.dni.length >= 6 ? s.padron.find((p) => p.dni === f.dni) : null;
+  const persona = f.dni.length >= 6 ? buscarDni(s.padron, f.dni) : null;
   const yaVoto = persona && s.votaron[persona.dni];
   const noEsta = f.dni.length >= 7 && !persona;
   const datosOk = !!persona && f.tramite.length === 11;
@@ -471,8 +516,7 @@ function IdentidadSimulada({ s, set, setF, simularRed }) {
   const alerta = s.ipUsados >= LIMITE_IP;
 
   const completar = () => {
-    const libres = s.padron.filter((p) => !s.votaron[p.dni]);
-    const p = (libres.length ? libres : s.padron)[azar(0, (libres.length ? libres : s.padron).length - 1)];
+    const p = personaAlAzar(s.padron, s.votaron);
     setF({ dni: p.dni, tramite: "00" + azar(100000000, 999999999), cel: f.cel || "11 5555 " + azar(1000, 9999) });
   };
   const enviar = () => { setErrCod(""); setF({ sms: "enviando", codigo: "" }); luego(() => setF({ sms: "enviado" }), 900); };
@@ -1118,7 +1162,7 @@ function IdentidadReal({ s, set, simularRed }) {
   const [selfie, setSelfie] = useState(false);
   const [dniLeido, setDniLeido] = useState(null);
   const [cara, setCara] = useState(null); // { d, resultado }
-  const persona = dniLeido ? s.padron.find((p) => p.dni === dniLeido.dni) : null;
+  const persona = dniLeido ? buscarDni(s.padron, dniLeido.dni) : null;
   const yaVoto = persona && s.votaron[persona.dni];
   const alerta = s.ipUsados >= LIMITE_IP;
 
@@ -1493,15 +1537,18 @@ function Barra({ valor, max, color = "#1668b8", alto = "h-2" }) {
   return <span className={"block mt-1 bg-slate-100 rounded-r " + alto}><span className="va-barra block h-full rounded-r" style={{ width: (max ? (valor / max) * 100 : 0) + "%", background: color }} /></span>;
 }
 
+// Participación: los habilitados salen de la estructura del padrón; solo se recorren los que ya votaron
 function agrupar(padron, votaron) {
-  const prov = {};
-  padron.forEach((p) => {
-    const a = prov[p.prov] || (prov[p.prov] = { nombre: p.prov, hab: 0, vot: 0, dist: {} });
-    const d = a.dist[p.dist] || (a.dist[p.dist] = { nombre: p.dist, hab: 0, vot: 0 });
-    a.hab++; d.hab++;
-    if (votaron[p.dni]) { a.vot++; d.vot++; }
-  });
-  return Object.values(prov).sort((a, b) => b.hab - a.hab).map((a) => ({ ...a, dist: Object.values(a.dist).sort((x, y) => y.hab - x.hab) }));
+  const e = estructura(padron), vp = new Map(), vd = new Map();
+  for (const dni in votaron) {
+    const p = buscarDni(padron, dni); if (!p) continue;
+    vp.set(p.prov, (vp.get(p.prov) || 0) + 1);
+    const k = p.prov + "|" + p.dist; vd.set(k, (vd.get(k) || 0) + 1);
+  }
+  return [...e.prov.values()].sort((a, b) => b.hab - a.hab).map((a) => ({
+    nombre: a.nombre, hab: a.hab, vot: vp.get(a.nombre) || 0,
+    dist: [...a.dist.values()].sort((x, y) => y.hab - x.hab).map((d) => ({ nombre: d.nombre, hab: d.hab, vot: vd.get(a.nombre + "|" + d.nombre) || 0 })),
+  }));
 }
 
 function Participacion({ s, set }) {
@@ -1621,7 +1668,7 @@ function Escrutinio({ s, set, resolver }) {
   const total = LISTAS.reduce((a, l) => a + cuenta[l.id], 0);
   const max = Math.max(...LISTAS.map((l) => cuenta[l.id]), 1);
   const opciones = [];
-  agrupar(s.padron, {}).forEach((g) => { opciones.push(g.nombre); g.dist.forEach((d) => opciones.push(g.nombre + " / " + d.nombre)); });
+  if (s.cerrada) agrupar(s.padron, {}).forEach((g) => { opciones.push(g.nombre); g.dist.forEach((d) => opciones.push(g.nombre + " / " + d.nombre)); });
 
   return (
     <section className="px-5 py-5">
@@ -1700,9 +1747,9 @@ function Padron({ s, set, cargar, usarPrueba }) {
   const okRef = useRef(null);
   const propio = s.fuente.indexOf("Padrón de prueba") !== 0;
   const resumen = useMemo(() => {
-    const pr = new Set(), di = new Set();
-    s.padron.forEach((p) => { pr.add(p.prov); di.add(p.prov + "|" + p.dist); });
-    return { prov: pr.size, dist: di.size, unaProv: [...pr][0] || "" };
+    const e = estructura(s.padron);
+    let dist = 0; e.prov.forEach((a) => { dist += a.dist.size; });
+    return { prov: e.prov.size, dist, unaProv: [...e.prov.keys()][0] || "" };
   }, [s.padron]);
   useEffect(() => { if (propio && s.recienCargado && okRef.current) { okRef.current.scrollIntoView({ block: "center", behavior: "smooth" }); set({ recienCargado: false }); } }, [s.recienCargado]);
   useEffect(() => { let vivo = true; huella(s.padron).then((h) => vivo && setHash(h)); return () => { vivo = false; }; }, [s.padron]);
@@ -1958,9 +2005,8 @@ export default function App({ inicial }) {
     if (!s.auto) return;
     const t = setInterval(() => {
       set((x) => {
-        const libres = x.padron.filter((p) => !x.votaron[p.dni]);
-        if (!libres.length) return { auto: false };
-        const p = libres[azar(0, libres.length - 1)];
+        if (Object.keys(x.votaron).length >= x.padron.length) return { auto: false };
+        const p = personaAlAzar(x.padron, x.votaron);
         const r = registrar(x, p, listaAzar(p.prov), hora(), "181." + azar(20, 98) + ".xxx.xx");
         return { votaron: r.votaron, urna: r.urna, bloque: r.bloque };
       });
