@@ -1,0 +1,21 @@
+{
+  "name": "servidor",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/servidor.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "libsodium-wrappers": "^0.8.4",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0",
+    "shamir-secret-sharing": "^0.0.4"
+  }
+}

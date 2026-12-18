@@ -1,0 +1,20 @@
+# Para probar en una sola máquina. En producción: base de datos administrada con réplica y 3 a 6 servidores detrás de Cloudflare.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: voto, POSTGRES_PASSWORD: voto, POSTGRES_DB: voto }
+    command: ["postgres", "-c", "shared_buffers=2GB", "-c", "max_connections=200"]
+    volumes: [datos:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+  servidor:
+    build: .
+    environment:
+      DATABASE_URL: postgres://voto:voto@db/voto
+      REDIS_URL: redis://redis:6379
+      SECRETO_SESION: cambiar-por-un-secreto-largo
+      LIMITE_RED: "20"
+    ports: ["3000:3000"]
+    depends_on: [db, redis]
+volumes:
+  datos:
