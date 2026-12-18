@@ -2,3 +2,4 @@ node_modules/
 claves/
 resultados.json
 *.clave
+dump.rdb
