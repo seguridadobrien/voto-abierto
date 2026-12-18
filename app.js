@@ -507,9 +507,9 @@
 .va h1:focus{outline:none}
 .va-alto{height:100vh;height:100dvh}
 .va-bandera{border-bottom:4px solid #f6b40e}
-@media(min-width:640px){.va-fondo{background:linear-gradient(#74acdf 0 33.3%,#fff 33.3% 66.6%,#74acdf 66.6%)}}
+@media(min-width:640px){.va-fondo{background:radial-gradient(ellipse at 50% 0%,#ffffff 0%,#e4f0fb 45%,#b9d7f1 100%)}}
 @media(max-width:639px){.va-seguro{padding-top:env(safe-area-inset-top)}}
-.va-celeste{background:#74acdf}.va-azul{background:#0d3a6b}.va-azul-t{color:#0d3a6b}
+.va-celeste{background:#cfe4f6}.va-azul{background:linear-gradient(180deg,#3d86c8,#2a6aa8)}.va-azul-t{color:#0d3a6b}
 .va-btn{background:linear-gradient(180deg,#4a95d6,#2f7cc4);color:#fff;box-shadow:inset 0 0 0 2px #f2b51d,0 6px 14px -6px rgba(47,124,196,.6);text-transform:uppercase;letter-spacing:.04em}.va-btn:hover:not(:disabled){background:#2a70b2}
 .va-cabecera{background:linear-gradient(180deg,#84bdea 0%,#5a9fd8 55%,#3f86c8 100%)}
 .va-hoja{background:#eef5fb}
@@ -785,44 +785,57 @@
     return /*#__PURE__*/React.createElement("div", {
       className: "va-entra"
     }, /*#__PURE__*/React.createElement("div", {
-      className: "va-bandera text-center"
+      className: "px-4 pt-4"
     }, /*#__PURE__*/React.createElement("div", {
-      className: "va-celeste px-5 pt-5 pb-6"
-    }, /*#__PURE__*/React.createElement("p", {
-      className: "va-13 font-bold va-azul-t",
+      className: "va-tarjeta overflow-hidden text-center"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "va-cabecera px-5 pt-5 pb-10 text-white",
       style: {
-        letterSpacing: ".02em"
+        textShadow: "0 1px 2px rgba(13,58,107,.35)"
       }
-    }, "REPÚBLICA ARGENTINA"), /*#__PURE__*/React.createElement(Titulo, {
-      className: "mt-1"
-    }, "Interna Nacional del Peronismo")), /*#__PURE__*/React.createElement("div", {
-      className: "bg-white px-5 py-3 flex flex-col items-center"
-    }, /*#__PURE__*/React.createElement(Sol, {
-      size: 92,
-      className: "-mt-12"
-    }), /*#__PURE__*/React.createElement("p", {
-      className: "mt-1 text-base font-bold va-azul-t"
-    }, "Definición de candidaturas"), /*#__PURE__*/React.createElement("p", {
-      className: "text-sm text-slate-600"
-    }, "PJ, partidos aliados, movimientos e independientes")), /*#__PURE__*/React.createElement("div", {
-      className: "va-celeste px-5 py-3"
     }, /*#__PURE__*/React.createElement("p", {
-      className: "text-sm font-semibold va-azul-t"
-    }, "Votá desde tu celular, con identidad validada y voto secreto."))), /*#__PURE__*/React.createElement("ul", {
-      className: "px-5 pt-4 space-y-3"
+      className: "text-xs font-bold tracking-widest"
+    }, "PARTIDO JUSTICIALISTA"), /*#__PURE__*/React.createElement(Titulo, {
+      className: "mt-1 !text-white"
+    }, "Elecciones internas"), /*#__PURE__*/React.createElement("p", {
+      className: "text-sm font-semibold mt-1"
+    }, "Definición de candidaturas nacionales")), /*#__PURE__*/React.createElement("div", {
+      className: "px-5 pb-4 flex flex-col items-center"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "-mt-9 w-[72px] h-[72px] rounded-full bg-white grid place-items-center",
+      style: {
+        boxShadow: "0 0 0 3px #f2b51d, 0 6px 14px -6px rgba(13,58,107,.4)"
+      }
+    }, /*#__PURE__*/React.createElement(Sol, {
+      size: 62
+    })), /*#__PURE__*/React.createElement("p", {
+      className: "mt-3 text-sm text-slate-600"
+    }, "PJ, partidos aliados, movimientos e independientes"), /*#__PURE__*/React.createElement("p", {
+      className: "mt-2 text-sm font-semibold va-azul-t"
+    }, "Votá desde tu celular, con identidad validada y voto secreto.")))), /*#__PURE__*/React.createElement("ul", {
+      className: "px-4 pt-4 space-y-2.5"
     }, PILARES.map(([I, t, d]) => /*#__PURE__*/React.createElement("li", {
       key: t,
-      className: "flex gap-3"
+      className: "va-tarjeta flex gap-3 px-4 py-3"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "w-10 h-10 rounded-full grid place-items-center shrink-0",
+      style: {
+        background: "#e3effa"
+      }
     }, /*#__PURE__*/React.createElement(I, {
-      size: 26,
-      className: "shrink-0 mt-0.5 text-sky-700",
+      size: 21,
+      className: "text-sky-700",
       "aria-hidden": "true"
-    }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", {
+    })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", {
       className: "font-bold text-base leading-snug"
     }, t), /*#__PURE__*/React.createElement("p", {
       className: "text-sm text-slate-600 mt-0.5"
     }, d))))), /*#__PURE__*/React.createElement("div", {
-      className: "sticky bottom-0 bg-white px-5 pt-3 pb-5 mt-3"
+      className: "sticky bottom-0 px-5 pt-3 pb-4 mt-3",
+      style: {
+        background: "rgba(247,250,253,.96)",
+        borderTop: "1px solid #dbe6f0"
+      }
     }, s.cerrada ? /*#__PURE__*/React.createElement("p", {
       className: "rounded-xl bg-slate-100 px-3 py-3 text-sm font-semibold flex gap-2",
       role: "status"
@@ -2521,7 +2534,7 @@
   }
 
   // Barra de etapas: Identidad (pasos 1-2), Votación (3-4), Confirmación (5-6)
-  const FASES = [["Identidad", "Validación de identidad"], ["Votación", "Selección de lista"], ["Confirmación", "Confirmación del voto"]];
+  const FASES = [["Identidad", "Identidad"], ["Votación", "Selección de lista"], ["Confirmación", "Confirmación"]];
   function Fases({
     paso
   }) {
@@ -2796,8 +2809,8 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <rect width="${W}" height="${H}" fill="#0d3a6b"/>
 <rect y="0" width="${W}" height="250" fill="#74acdf"/><rect y="250" width="${W}" height="150" fill="#fff"/><rect y="400" width="${W}" height="120" fill="#74acdf"/><rect y="520" width="${W}" height="10" fill="#f2b51d"/>
-<text x="540" y="92" text-anchor="middle" font-family="${F}" font-size="28" font-weight="700" letter-spacing="5" fill="#0d3a6b">REPÚBLICA ARGENTINA</text>
-<text x="540" y="168" text-anchor="middle" font-family="${F}" font-size="62" font-weight="800" fill="#0d3a6b">Interna Nacional del Peronismo</text>
+<text x="540" y="92" text-anchor="middle" font-family="${F}" font-size="28" font-weight="700" letter-spacing="5" fill="#0d3a6b">PARTIDO JUSTICIALISTA</text>
+<text x="540" y="168" text-anchor="middle" font-family="${F}" font-size="62" font-weight="800" fill="#0d3a6b">Internas PJ · Voto digital</text>
 <text x="540" y="222" text-anchor="middle" font-family="${F}" font-size="30" fill="#0d3a6b">Definición de candidaturas</text>
 ${solCadena(540, 325, 190)}
 <text x="540" y="476" text-anchor="middle" font-family="${F}" font-size="34" font-weight="800" letter-spacing="6" fill="#0d3a6b">COMPROBANTE DE VOTO</text>
@@ -2891,7 +2904,7 @@ ${dientes}
         avisar("Comprobante listo");
         return;
       } catch (e) {/* si falla, se baja en texto */}
-      const txt = ["VOTO ABIERTO - COMPROBANTE DE DEMOSTRACIÓN", "Interna Nacional del Peronismo - Definición de candidaturas", "", "Código del sobre: " + v.hash, "Registro: #" + v.bloque, "Hora: " + v.hora, "Distrito: " + s.persona.dist + ", " + s.persona.prov, "", "Este comprobante identifica tu sobre cerrado. No indica a quién votaste.", "Simulación sin validez electoral."].join("\r\n");
+      const txt = ["VOTO ABIERTO - COMPROBANTE DE DEMOSTRACIÓN", "Internas PJ - Voto digital - Definición de candidaturas", "", "Código del sobre: " + v.hash, "Registro: #" + v.bloque, "Hora: " + v.hora, "Distrito: " + s.persona.dist + ", " + s.persona.prov, "", "Este comprobante identifica tu sobre cerrado. No indica a quién votaste.", "Simulación sin validez electoral."].join("\r\n");
       try {
         await descargar(`Comprobante-${v.hash.slice(2, 8)}.txt`, txt);
         avisar("Comprobante listo");
@@ -4095,8 +4108,10 @@ ${dientes}
     }, /*#__PURE__*/React.createElement(Sol, {
       size: 84
     }), /*#__PURE__*/React.createElement("p", {
-      className: "ancha text-4xl font-extrabold leading-none mt-3"
-    }, "Interna Nacional del Peronismo"), /*#__PURE__*/React.createElement("p", {
+      className: "ancha text-5xl font-extrabold leading-none mt-3"
+    }, "Internas PJ"), /*#__PURE__*/React.createElement("p", {
+      className: "mt-2 text-sm font-bold tracking-widest"
+    }, "VOTO DIGITAL"), /*#__PURE__*/React.createElement("p", {
       className: "mt-3 text-lg leading-snug"
     }, "Prototipo de interna abierta con padrón cerrado, voto en doble sobre y resultados al cierre."), /*#__PURE__*/React.createElement("p", {
       className: "mt-4 text-sm"
