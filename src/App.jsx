@@ -224,6 +224,8 @@ const CSS = `
 .va h1,.va h2,.va .ancha{font-stretch:112%}
 .va h1:focus{outline:none}
 .va-alto{height:100vh;height:100dvh}
+.va-bandera{border-bottom:4px solid #f6b40e}
+@media(min-width:640px){.va-fondo{background:linear-gradient(#74acdf 0 33.3%,#fff 33.3% 66.6%,#74acdf 66.6%)}}
 @media(max-width:639px){.va-seguro{padding-top:env(safe-area-inset-top)}}
 .va-celeste{background:#74acdf}.va-azul{background:#0d3a6b}.va-azul-t{color:#0d3a6b}
 .va-btn{background:#0f4c8a;color:#fff}.va-btn:hover:not(:disabled){background:#0b3b6d}
@@ -283,14 +285,38 @@ function Titulo({ children, className = "" }) {
   return <h1 ref={r} tabIndex={-1} className={"text-2xl leading-tight font-bold va-azul-t " + className}>{children}</h1>;
 }
 
+// Sol de Mayo simplificado: 16 rayos rectos y 16 ondulados alrededor de un disco dorado
+function Sol({ size = 40, className = "" }) {
+  const rayos = [];
+  for (let i = 0; i < 32; i++) {
+    const a = (i * Math.PI) / 16, recto = i % 2 === 0;
+    const r1 = 21, r2 = recto ? 46 : 42;
+    const x1 = 50 + Math.cos(a) * r1, y1 = 50 + Math.sin(a) * r1, x2 = 50 + Math.cos(a) * r2, y2 = 50 + Math.sin(a) * r2;
+    if (recto) {
+      const px = -Math.sin(a) * 3.2, py = Math.cos(a) * 3.2;
+      rayos.push(<path key={i} d={`M${x1 + px} ${y1 + py}L${x2} ${y2}L${x1 - px} ${y1 - py}Z`} fill="#f6b40e" stroke="#85340a" strokeWidth="0.8" />);
+    } else {
+      const mx = 50 + Math.cos(a + 0.06) * (r1 + r2) / 2, my = 50 + Math.sin(a + 0.06) * (r1 + r2) / 2;
+      rayos.push(<path key={i} d={`M${x1} ${y1}Q${mx} ${my} ${x2} ${y2}`} fill="none" stroke="#f6b40e" strokeWidth="2.6" strokeLinecap="round" />);
+    }
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" className={className} aria-hidden="true">
+      {rayos}
+      <circle cx="50" cy="50" r="21" fill="#f6b40e" stroke="#85340a" strokeWidth="1.2" />
+      <path d="M41 46q2-2 4 0M55 46q2-2 4 0M45 58q5 4 10 0" fill="none" stroke="#85340a" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function Logo() {
   return (
-    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-      <rect width="36" height="36" rx="9" fill="#74acdf" />
-      <path d="M12 5h12v13H12z" fill="#fff" />
-      <path d="M14.6 11.2l2.5 2.6 4.6-5" fill="none" stroke="#0f7a43" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M6 17h24v13a1.5 1.5 0 0 1-1.5 1.5h-21A1.5 1.5 0 0 1 6 30z" fill="#0d3a6b" />
-      <path d="M10 17h16v2.4H10z" fill="#fff" />
+    <svg width="38" height="38" viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="9" fill="#fff" />
+      <path d="M0 9a9 9 0 0 1 9-9h18a9 9 0 0 1 9 9v3H0z" fill="#74acdf" />
+      <path d="M0 24h36v3a9 9 0 0 1-9 9H9a9 9 0 0 1-9-9z" fill="#74acdf" />
+      <circle cx="18" cy="18" r="4.2" fill="#f6b40e" stroke="#85340a" strokeWidth=".6" />
+      {Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8; return <path key={i} d={`M${18 + Math.cos(a) * 4.6} ${18 + Math.sin(a) * 4.6}L${18 + Math.cos(a) * 6.6} ${18 + Math.sin(a) * 6.6}`} stroke="#f6b40e" strokeWidth="1.1" strokeLinecap="round" />; })}
     </svg>
   );
 }
@@ -342,10 +368,19 @@ const PILARES = [
 function Bienvenida({ s, ir }) {
   return (
     <div className="va-entra">
-      <div className="va-celeste px-5 pt-5">
-        <Titulo>Interna Abierta - Definición de Candidaturas</Titulo>
-        <p className="mt-2 text-base va-azul-t">Votá desde tu celular con identidad validada y voto secreto.</p>
-        <Urna className="h-32 mx-auto block mt-2" />
+      <div className="va-bandera text-center">
+        <div className="va-celeste px-5 pt-5 pb-6">
+          <p className="va-13 font-bold va-azul-t" style={{ letterSpacing: ".02em" }}>REPÚBLICA ARGENTINA</p>
+          <Titulo className="mt-1">Interna Nacional del Peronismo</Titulo>
+        </div>
+        <div className="bg-white px-5 py-3 flex flex-col items-center">
+          <Sol size={92} className="-mt-12" />
+          <p className="mt-1 text-base font-bold va-azul-t">Definición de candidaturas</p>
+          <p className="text-sm text-slate-600">PJ, partidos aliados, movimientos e independientes</p>
+        </div>
+        <div className="va-celeste px-5 py-3">
+          <p className="text-sm font-semibold va-azul-t">Votá desde tu celular, con identidad validada y voto secreto.</p>
+        </div>
       </div>
       <ul className="px-5 pt-4 space-y-3">
         {PILARES.map(([I, t, d]) => (
@@ -661,71 +696,151 @@ function PantallaCamara({ titulo, children, video, espejo, cancelar, pie }) {
   );
 }
 
+// MRZ (las 3 líneas con <<< del dorso del DNI nuevo). Se valida con los dígitos de control.
+function digitoControl(t) {
+  const w = [7, 3, 1]; let n = 0;
+  for (let i = 0; i < t.length; i++) { const c = t[i]; n += (c === "<" ? 0 : /\d/.test(c) ? +c : c.charCodeAt(0) - 55) * w[i % 3]; }
+  return n % 10;
+}
+function leerMRZ(texto) {
+  const t = texto.toUpperCase().replace(/[ \t]/g, "").replace(/[«‹]/g, "<");
+  const cand = [...t.matchAll(/ARG([0-9O]{7,9})<*([0-9O])/g)];
+  for (const m of cand) {
+    const num = m[1].replace(/O/g, "0"), ctl = +m[2].replace("O", "0");
+    if (digitoControl((num + "<<<<<<<<<").slice(0, 9)) === ctl) return { dni: num.replace(/^0+/, ""), apellido: "", nombre: "" };
+  }
+  return null;
+}
+
+let promesaOCR = null;
+function cargarOCR() {
+  if (!promesaOCR) promesaOCR = cargarScriptUnaVez(BASE_VENDOR + "tesseract/tesseract.min.js").then(async () => {
+    const T = window.Tesseract;
+    const abs = (x) => new URL(BASE_VENDOR + x, location.href).href;
+    const w = await T.createWorker("eng", 1, { workerPath: abs("tesseract/worker.min.js"), corePath: abs("tesseract/core"), langPath: abs("tesseract/lang"), gzip: true });
+    await w.setParameters({ tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<", tessedit_pageseg_mode: "6" });
+    return w;
+  });
+  return promesaOCR;
+}
+
+function achicar(fuente, max) {
+  const w = fuente.videoWidth || fuente.width, h = fuente.videoHeight || fuente.height;
+  const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext("2d").drawImage(fuente, 0, 0, c.width, c.height);
+  return c;
+}
+function mitadInferior(c) {
+  const d = document.createElement("canvas"); d.width = c.width; d.height = Math.round(c.height * 0.5);
+  d.getContext("2d").drawImage(c, 0, c.height - d.height, c.width, d.height, 0, 0, d.width, d.height);
+  return d;
+}
+
+// Busca los datos del DNI en una imagen: código PDF417 (DNI tarjeta), QR o líneas MRZ (DNI nuevo)
+async function datosDeImagen(c, conOCR) {
+  const Z = await cargarZXing();
+  try {
+    const r = await Z.readBarcodes(c.getContext("2d").getImageData(0, 0, c.width, c.height), { formats: ["PDF417", "QRCode"], tryHarder: true, maxNumberOfSymbols: 2 });
+    for (const x of r) { const d = x.isValid && leerDatosDNI(x.text); if (d) return { ...d, tipo: x.format === "PDF417" ? "pdf417" : "qr" }; }
+  } catch (e) { /* sigue */ }
+  if (!conOCR) return null;
+  const w = await cargarOCR();
+  for (const img of [mitadInferior(c), c]) {
+    const r = await w.recognize(img);
+    const d = leerMRZ(r.data.text);
+    if (d) return { ...d, tipo: "mrz" };
+  }
+  return null;
+}
+async function caraMasGrande(c) {
+  const f = await cargarFaceApi();
+  const todas = await f.detectAllFaces(c, new f.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks().withFaceDescriptors();
+  if (!todas.length) return null;
+  const x = todas.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
+  return { descriptor: x.descriptor, ancho: x.detection.box.width / c.width };
+}
+
 function EscanerDNI({ listo, cancelar }) {
   const { video, error, lista } = usarCamara("environment");
+  const [etapa, setEtapa] = useState("datos"); // datos -> cara
   const [msj, setMsj] = useState("Cargando el lector (la primera vez tarda unos segundos)...");
   const [archivoErr, setArchivoErr] = useState("");
   const input = useRef(null);
-  const hecho = useRef(false);
+  const datos = useRef(null);
+  const fin = useRef(false);
+  const ocupado = useRef(false);
 
-  const procesar = async (lienzo, datos) => {
-    hecho.current = true;
-    setMsj("Código leído. Buscando la foto del DNI...");
-    const desc = await caraDeImagen(lienzo);
-    listo({ ...datos, descriptor: desc });
-  };
+  const terminar = (descriptor) => { if (fin.current) return; fin.current = true; listo({ ...datos.current, descriptor }); };
+  const pasarACara = () => { setEtapa("cara"); setMsj("Listo, ya tengo tu número. Ahora dalo vuelta y mostrá el frente del DNI, con tu foto."); };
 
   useEffect(() => {
     if (!lista) return;
-    let vivo = true, t = null;
-    cargarZXing().then((Z) => {
+    let vivo = true, t = null, ultOCR = 0;
+    Promise.all([cargarZXing(), cargarFaceApi()]).then(() => {
       if (!vivo) return;
-      setMsj("Apuntá al frente del DNI, donde está el código de barras ancho. Que entre entero y con buena luz.");
-      cargarFaceApi().catch(() => {});
+      setMsj("Mostrá el dorso del DNI, con las tres líneas de letras y <<< bien visibles. Si tu DNI tiene un código de barras ancho en el frente, mostrá el frente.");
+      cargarOCR().catch(() => {});
       const ciclo = async () => {
-        if (!vivo || hecho.current) return;
+        if (!vivo || fin.current) return;
         const v = video.current;
-        if (v && v.videoWidth) {
-          const c = cuadro(v);
-          const img = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+        if (v && v.videoWidth && !ocupado.current) {
+          ocupado.current = true;
           try {
-            const r = await Z.readBarcodes(img, { formats: ["PDF417"], tryHarder: true, maxNumberOfSymbols: 1 });
-            const d = r[0] && r[0].isValid && leerDatosDNI(r[0].text);
-            if (d && vivo && !hecho.current) return procesar(c, d);
+            const c = achicar(v, 1600);
+            if (!datos.current) {
+              const ahora = Date.now(), ocr = ahora - ultOCR > 1500;
+              if (ocr) ultOCR = ahora;
+              const d = await datosDeImagen(c, ocr);
+              if (d && vivo) {
+                datos.current = d;
+                if (d.tipo === "pdf417") { const f = await caraMasGrande(c); if (f && f.ancho > 0.05) terminar(f.descriptor); else pasarACara(); }
+                else pasarACara();
+              }
+            } else {
+              const f = await caraMasGrande(achicar(v, 960));
+              if (f && f.ancho > 0.08 && vivo) terminar(f.descriptor);
+            }
           } catch (e) { /* sigue intentando */ }
+          ocupado.current = false;
         }
-        t = setTimeout(ciclo, 250);
+        t = setTimeout(ciclo, 300);
       };
       ciclo();
     }).catch(() => setMsj("No se pudo cargar el lector. Revisá la conexión."));
     return () => { vivo = false; clearTimeout(t); };
   }, [lista]);
 
-  const desdeArchivo = async (e) => {
-    const file = e.target.files && e.target.files[0];
+  // Fotos subidas: se puede subir el dorso y el frente juntos
+  const desdeArchivos = async (e) => {
+    const files = [...(e.target.files || [])];
     e.target.value = "";
-    if (!file) return;
-    setArchivoErr(""); setMsj("Leyendo la foto...");
+    if (!files.length) return;
+    setArchivoErr(""); setMsj("Leyendo las fotos...");
+    let mejorCara = null;
     try {
-      const Z = await cargarZXing();
-      const bmp = await createImageBitmap(file);
-      const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
-      c.getContext("2d").drawImage(bmp, 0, 0);
-      const r = await Z.readBarcodes(c.getContext("2d").getImageData(0, 0, c.width, c.height), { formats: ["PDF417"], tryHarder: true, maxNumberOfSymbols: 1 });
-      const d = r[0] && r[0].isValid && leerDatosDNI(r[0].text);
-      if (!d) { setArchivoErr("No encontré el código del DNI en esa foto. Probá con otra más nítida."); return; }
-      procesar(c, d);
-    } catch (err) { setArchivoErr("No pude leer esa foto."); }
+      for (const file of files) {
+        const bmp = await createImageBitmap(file);
+        const c = achicar(bmp, 2000);
+        if (!datos.current) { const d = await datosDeImagen(c, true); if (d) datos.current = d; }
+        const f = await caraMasGrande(c);
+        if (f && (!mejorCara || f.ancho > mejorCara.ancho)) mejorCara = f;
+      }
+      if (!datos.current) { setArchivoErr("No pude leer el número en esas fotos. Subí una foto nítida del dorso, donde están las líneas con <<<."); setMsj(""); return; }
+      if (mejorCara && mejorCara.ancho > 0.08) terminar(mejorCara.descriptor);
+      else { pasarACara(); setArchivoErr("Ya tengo tu número. Falta una foto del frente del DNI, con tu cara."); }
+    } catch (err) { setArchivoErr("No pude leer esas fotos."); }
   };
 
+  const marco = etapa === "datos" ? "#74acdf" : "#f2b51d";
   return (
-    <PantallaCamara titulo="Escaneá tu DNI" video={video} cancelar={cancelar}
-      pie={<div className="absolute left-[6%] right-[6%] top-1/2 -translate-y-1/2 rounded-xl" style={{ aspectRatio: "1.58", border: "3px solid #74acdf", boxShadow: "0 0 0 2000px rgba(0,0,0,.35)" }} />}>
-      <p className="text-sm mt-1" style={{ color: "#c5dcf0" }} aria-live="polite">{error || msj}</p>
+    <PantallaCamara titulo={etapa === "datos" ? "Escaneá tu DNI (1 de 2)" : "Frente del DNI (2 de 2)"} video={video} cancelar={cancelar}
+      pie={<div className="absolute left-[6%] right-[6%] top-1/2 -translate-y-1/2 rounded-xl" style={{ aspectRatio: "1.58", border: `3px solid ${marco}`, boxShadow: "0 0 0 2000px rgba(0,0,0,.35)" }} />}>
+      <p className="text-sm mt-1" style={{ color: "#dbe9f6" }} aria-live="polite">{error || msj}</p>
       {(error || lista) && (
         <>
-          <input ref={input} type="file" accept="image/*" className="hidden" onChange={desdeArchivo} />
-          <button type="button" onClick={() => input.current && input.current.click()} className="mt-2 text-sm font-semibold underline">O subí una foto del frente del DNI</button>
+          <input ref={input} type="file" accept="image/*" multiple className="hidden" onChange={desdeArchivos} />
+          <button type="button" onClick={() => input.current && input.current.click()} className="mt-2 text-sm font-semibold underline">O subí fotos del DNI (dorso y frente)</button>
           {archivoErr && <p className="va-13 mt-1" style={{ color: "#ffd18a" }}>{archivoErr}</p>}
         </>
       )}
@@ -844,7 +959,7 @@ function IdentidadReal({ s, set, simularRed }) {
             <Secundario icono={CreditCard} className="w-full min-h-12" onClick={() => setEscaner(true)}>Escanear el DNI con la cámara</Secundario>
           ) : (
             <div className="va-pop rounded-xl bg-sky-50 border border-sky-200 px-3 py-3 text-sm">
-              <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />DNI {miles(Number(dniLeido.dni))} leído del código</p>
+              <p className="font-bold flex items-center gap-2"><CheckCircle2 size={18} className="text-emerald-800 shrink-0" aria-hidden="true" />DNI {miles(Number(dniLeido.dni))} leído</p>
               {(dniLeido.apellido || dniLeido.nombre) && <p className="mt-1 text-slate-700">{dniLeido.apellido}{dniLeido.nombre ? ", " + dniLeido.nombre : ""}</p>}
               {!dniLeido.descriptor && <p className="mt-1 text-amber-900">No encontré bien la foto en el DNI. Volvé a escanearlo con más luz para poder comparar tu cara.</p>}
               {persona ? (
@@ -1529,11 +1644,12 @@ export default function App({ inicial }) {
   const voto = s.tab === "voto";
 
   return (
-    <div className="va va-celeste va-alto overflow-hidden flex items-center justify-center gap-12">
+    <div className="va va-celeste va-fondo va-alto overflow-hidden flex items-center justify-center gap-12">
       <style>{CSS}</style>
 
       <aside className="va-lado va-azul-t">
-        <p className="ancha text-4xl font-extrabold leading-none">Voto Abierto</p>
+        <Sol size={84} />
+        <p className="ancha text-4xl font-extrabold leading-none mt-3">Interna Nacional del Peronismo</p>
         <p className="mt-3 text-lg leading-snug">Prototipo de interna abierta con padrón cerrado, voto en doble sobre y resultados al cierre.</p>
         <p className="mt-4 text-sm">Listas y votos simulados. Sin validez electoral.</p>
         <button type="button" onClick={reiniciar} className="mt-5 py-2 text-base font-semibold underline flex items-center gap-2"><RotateCcw size={18} aria-hidden="true" />Reiniciar la votación</button>
@@ -1549,10 +1665,10 @@ export default function App({ inicial }) {
             </div>
             <div className="flex items-center gap-3 px-4 pt-3 pb-2">
               <Logo />
-              <div className="flex-1 min-w-0"><p className="ancha font-bold text-lg leading-tight">Voto Abierto</p><p className="va-13" style={{ color: "#c5dcf0" }}>Interna PJ y frente</p></div>
+              <div className="flex-1 min-w-0"><p className="ancha font-bold text-lg leading-tight">Interna Nacional</p><p className="va-13" style={{ color: "#c5dcf0" }}>Peronismo · Voto Abierto</p></div>
               <span className="rounded-md bg-amber-300 text-amber-950 px-2 py-1 va-13 font-bold">Demo</span>
             </div>
-            <nav className="flex px-2" role="tablist" aria-label="Secciones">
+            <nav className="flex px-2" role="tablist" aria-label="Secciones" style={{ boxShadow: "inset 0 -3px 0 #f6b40e" }}>
               {[["voto", "Modo Votante", Vote], ["audit", "Auditoría (Fiscales)", BarChart3]].map(([id, t, I]) => (
                 <button key={id} id={"tab-" + id} type="button" role="tab" aria-selected={s.tab === id} onClick={() => set({ tab: id })}
                   className="px-3 text-sm font-semibold flex items-center justify-center gap-2 rounded-t-xl leading-tight text-left"
